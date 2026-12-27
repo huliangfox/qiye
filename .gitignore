@@ -1,0 +1,14 @@
+/build/
+/dist/
+*.exe
+*.pdb
+*.zip
+*.lnk
+*.bak
+*.tmp
+*.user
+.vs/
+Bookmarks
+*.json
+sidebar.txt
+last-view.txt
