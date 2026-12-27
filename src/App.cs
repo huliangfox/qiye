@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -18,7 +19,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("栖页 · 文件夹收藏")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
 [assembly: AssemblyProduct("栖页")]
 [assembly: ComVisible(false)]
 
@@ -57,7 +58,10 @@ namespace Qiye
                     var ui = new Desk(new Library(profile));
                     int selected;
                     if (args.Length > 2 && args[0]=="--resume" && Int32.TryParse(args[1],out selected))
+                    {
+                        ui.HasResumeArgs = true;
                         ui.Window.Loaded += delegate { ui.Resume(args.Skip(2),selected); };
+                    }
                     app.Run(ui.Window);
                 }
                 catch (Exception ex)
@@ -76,9 +80,11 @@ namespace Qiye
         internal readonly List<ShellPane> Pages = new List<ShellPane>();
         internal ShellPane Active;
         internal bool Compact;
+        internal bool HasResumeArgs;
         private bool fullPin, miniPin = true;
-        private bool maximizedFromStrip;
-        private readonly string modeFile;
+        private bool maximizedFromStrip, startMaximized;
+        private bool restoreSession = true, sessionPendingRestore, isClosed;
+        private readonly string modeFile, windowFile, sessionFile;
         private Rect normalBounds;
         private WindowState normalState;
         private readonly BitmapImage folder = LoadImage("folder.png");
@@ -90,6 +96,7 @@ namespace Qiye
         private const string Tips = "单击打开标签页，右键管理收藏，拖动卡片调整顺序";
         private static readonly Brush Ink = ColorOf("#20353B"), Muted = ColorOf("#667C84");
         private static readonly Brush Teal = ColorOf("#08776E"), Pale = ColorOf("#D6EEE9");
+        private static readonly FontFamily UiFont = new FontFamily("Microsoft YaHei UI");
 
         static Brush ColorOf(string value)
         {
@@ -130,6 +137,16 @@ namespace Qiye
             Get<TextBlock>("Status").Text = text;
             resetStatus.Start();
         }
+        void CopyPath(string path)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                try { Clipboard.SetDataObject(path, true); Status("已复制路径"); return; }
+                catch (COMException) { Thread.Sleep(40); }
+            }
+            Clipboard.SetText(path);
+            Status("已复制路径");
+        }
         Button Make(string style, object content, Action action, string tip)
         {
             var button = new Button { Style=(Style)Window.Resources[style],Content=content,ToolTip=tip };
@@ -150,7 +167,7 @@ namespace Qiye
         }
         static ContextMenu Menu()
         {
-            return new ContextMenu { FontFamily=new FontFamily("Microsoft YaHei UI"), FontSize=13, Foreground=Ink };
+            return new ContextMenu { FontFamily=UiFont, FontSize=13, Foreground=Ink };
         }
         static void Popup(Button anchor, ContextMenu menu)
         {
@@ -163,6 +180,8 @@ namespace Qiye
         {
             Library = library;
             modeFile = Path.Combine(library.Profile,"last-view.txt");
+            windowFile = Path.Combine(library.Profile,"window.txt");
+            sessionFile = Path.Combine(library.Profile,"session.txt");
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
                 Window = (Window)XamlReader.Load(stream);
             search = Get<TextBox>("Search");
@@ -182,6 +201,8 @@ namespace Qiye
             var area = SystemParameters.WorkArea;
             Window.Width = Math.Min(Window.Width, area.Width - 30);
             Window.Height = Math.Min(Window.Height, area.Height - 22);
+            LoadWindowBounds();
+            LoadSessionSetting();
             Window.StateChanged += delegate {
                 bool max = Window.WindowState == WindowState.Maximized;
                 Get<Grid>("Surface").Margin = max ? new Thickness(7) : new Thickness(0);
@@ -210,12 +231,12 @@ namespace Qiye
             Click("More", Options);
             Click("HomeTab", delegate { Select(null); });
             Click("TabList", TabList);
-            Click("Back", delegate { Active.Travel(true); });
-            Click("Forward", delegate { Active.Travel(false); });
-            Click("Up", Parent);
-            Click("Refresh", delegate { Active.RefreshView(); });
+            Click("Back", delegate { if (Active != null) Active.Travel(true); });
+            Click("Forward", delegate { if (Active != null) Active.Travel(false); });
+            Click("Up", delegate { if (Active != null) Parent(); });
+            Click("Refresh", delegate { if (Active != null) Active.RefreshView(); });
             Click("Star", CurrentFavorite);
-            Click("External", delegate { OpenExternal(Active.Current); });
+            Click("External", delegate { if (Active != null) OpenExternal(Active.Current); });
             Click("Clear", delegate { search.Clear(); search.Focus(); });
             Click("Add", delegate { Edit(null,null); });
             Click("Export", Export);
@@ -261,28 +282,52 @@ namespace Qiye
             };
             Window.Drop += Drop;
             Window.DragOver += DragOver;
+            Window.PreviewMouseDown += delegate(object s, MouseButtonEventArgs e) {
+                if (Active == null || Compact) return;
+                if (e.ChangedButton == MouseButton.XButton1) { e.Handled = true; Guard(delegate { Active.Travel(true); }); }
+                else if (e.ChangedButton == MouseButton.XButton2) { e.Handled = true; Guard(delegate { Active.Travel(false); }); }
+            };
             Window.PreviewKeyDown += delegate(object s, KeyEventArgs e) {
                 if (!Window.IsEnabled) return;
                 var key = e.Key == Key.System ? e.SystemKey : e.Key;
+                if (key==Key.Back && (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase ||
+                                      (Active!=null && Active.HasNativeFocus))) return;
                 Guard(delegate { e.Handled = Shortcut(key,Keyboard.Modifiers); });
             };
             ComponentDispatcher.ThreadFilterMessage += NativeKeys;
             Window.Loaded += delegate {
-                if (!File.Exists(modeFile)) return;
-                try
+                bool enterCompact = false;
+                if (File.Exists(modeFile))
                 {
-                    var mode = File.ReadAllText(modeFile);
-                    if (mode=="strip" || mode=="pinned-strip")
+                    try
                     {
-                        miniPin=mode=="pinned-strip";
-                        ToggleCompact();
+                        var mode = File.ReadAllText(modeFile);
+                        if (mode=="strip" || mode=="pinned-strip")
+                        {
+                            miniPin=mode=="pinned-strip";
+                            enterCompact = true;
+                        }
                     }
+                    catch (IOException) { Status("未能读取上次视图，已打开收藏夹。"); }
+                    catch (UnauthorizedAccessException) { Status("未能读取上次视图，已打开收藏夹。"); }
                 }
-                catch (IOException) { Status("未能读取上次视图，已打开收藏夹。"); }
-                catch (UnauthorizedAccessException) { Status("未能读取上次视图，已打开收藏夹。"); }
+                if (enterCompact)
+                {
+                    ToggleCompact();
+                    if (startMaximized) normalState = WindowState.Maximized;
+                    if (!HasResumeArgs && restoreSession) sessionPendingRestore = true;
+                }
+                else
+                {
+                    if (startMaximized) Window.WindowState = WindowState.Maximized;
+                    if (!HasResumeArgs && restoreSession) RestoreSession();
+                }
             };
             Window.Closed += delegate {
+                isClosed = true;
                 SaveSidebar();
+                SaveWindowBounds();
+                SaveSession();
                 ComponentDispatcher.ThreadFilterMessage -= NativeKeys;
                 resetStatus.Stop();
                 foreach (var p in Pages.ToArray()) p.Dispose();
@@ -359,6 +404,11 @@ namespace Qiye
                 Window.WindowState = normalState;
             }
             SetCompactView(entering);
+            if (!entering && sessionPendingRestore)
+            {
+                sessionPendingRestore = false;
+                if (Pages.Count == 0 && restoreSession) RestoreSession();
+            }
         }
         private void SizeCompact()
         {
@@ -394,6 +444,13 @@ namespace Qiye
                     MenuItem(sub,f.name,delegate { Guard(delegate { OpenExternal(f.path); }); });
                 if (sub.Items.Count > 0) Popup(Get<Button>("More"), sub);
             });
+            var resumeItem = MenuItem(menu, "启动时恢复上次标签页", delegate {
+                restoreSession = !restoreSession;
+                if (!restoreSession) sessionPendingRestore = false;
+                SaveSession();
+                Status(restoreSession ? "已开启启动时恢复标签页" : "已关闭启动时恢复标签页");
+            });
+            resumeItem.IsChecked = restoreSession;
             menu.Items.Add(new Separator());
             MenuItem(menu, "导出收藏到 JSON…", delegate { Guard(Export); });
             MenuItem(menu, "从 JSON 合并收藏…", delegate { Guard(Import); });
@@ -430,6 +487,117 @@ namespace Qiye
             if (MessageBox.Show(Window,"将新增 "+count+" 个收藏，已有名称和顺序会保留。","合并收藏",
                 MessageBoxButton.OKCancel,MessageBoxImage.Question) == MessageBoxResult.OK)
                 Apply(next,"已合并 "+count+" 个收藏");
+        }
+        private void LoadWindowBounds()
+        {
+            if (!File.Exists(windowFile)) return;
+            try
+            {
+                var lines = File.ReadAllLines(windowFile);
+                double left, top, width, height;
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                if (lines.Length < 5 ||
+                    !Double.TryParse(lines[0], System.Globalization.NumberStyles.Float, inv, out left) ||
+                    !Double.TryParse(lines[1], System.Globalization.NumberStyles.Float, inv, out top) ||
+                    !Double.TryParse(lines[2], System.Globalization.NumberStyles.Float, inv, out width) ||
+                    !Double.TryParse(lines[3], System.Globalization.NumberStyles.Float, inv, out height)) return;
+                if (width < Window.MinWidth || height < Window.MinHeight) return;
+                var virtualRect = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+                    SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+                if (!virtualRect.IntersectsWith(new Rect(left, top, width, height))) return;
+                Window.WindowStartupLocation = WindowStartupLocation.Manual;
+                Window.Left = left;
+                Window.Top = top;
+                Window.Width = width;
+                Window.Height = height;
+                startMaximized = lines[4] == "1";
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        private void SaveWindowBounds()
+        {
+            try
+            {
+                Rect bounds;
+                bool max;
+                if (Compact || maximizedFromStrip)
+                {
+                    bounds = normalBounds;
+                    max = normalState == WindowState.Maximized;
+                }
+                else
+                {
+                    max = Window.WindowState == WindowState.Maximized;
+                    bounds = Window.WindowState != WindowState.Normal ? Window.RestoreBounds
+                        : new Rect(Window.Left, Window.Top, Window.ActualWidth, Window.ActualHeight);
+                }
+                if (bounds.Width < Window.MinWidth || bounds.Height < Window.MinHeight) return;
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                File.WriteAllLines(windowFile, new[] {
+                    bounds.Left.ToString(inv), bounds.Top.ToString(inv),
+                    bounds.Width.ToString(inv), bounds.Height.ToString(inv), max ? "1" : "0"
+                });
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        private void LoadSessionSetting()
+        {
+            if (!File.Exists(sessionFile)) return;
+            try
+            {
+                var lines = File.ReadAllLines(sessionFile);
+                if (lines.Length > 0) restoreSession = lines[0] != "off";
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        private async void RestoreSession()
+        {
+            if (!File.Exists(sessionFile)) return;
+            try
+            {
+                var lines = File.ReadAllLines(sessionFile);
+                int selected;
+                if (lines.Length < 3 || lines[0] == "off" || !Int32.TryParse(lines[1], out selected)) return;
+                var raw = lines.Skip(2).ToList();
+                var resolved = await Task.Run(delegate {
+                    var existing = new List<string>();
+                    int adjusted = -1;
+                    for (int i = 0; i < raw.Count; i++)
+                    {
+                        var p = raw[i];
+                        if (String.IsNullOrWhiteSpace(p) || !Directory.Exists(p)) continue;
+                        if (i == selected) adjusted = existing.Count;
+                        existing.Add(p);
+                    }
+                    if (selected >= 0 && adjusted < 0 && existing.Count > 0)
+                        adjusted = Math.Min(selected, existing.Count - 1);
+                    return Tuple.Create(existing, adjusted);
+                });
+                if (isClosed || Compact || Pages.Count > 0 || resolved.Item1.Count == 0) return;
+                Resume(resolved.Item1, resolved.Item2);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        private void SaveSession()
+        {
+            if (sessionPendingRestore && restoreSession) return;
+            try
+            {
+                var lines = new List<string>();
+                lines.Add(restoreSession ? "auto" : "off");
+                lines.Add(Active == null ? "-1" : Pages.IndexOf(Active).ToString());
+                if (restoreSession)
+                {
+                    foreach (var p in Pages) lines.Add(p.Current);
+                }
+                File.WriteAllLines(sessionFile, lines);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 }

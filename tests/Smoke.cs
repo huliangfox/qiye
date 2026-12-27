@@ -53,6 +53,14 @@ namespace Qiye
             ((FrameworkElement)item.Header).RaiseEvent(e);
         }
 
+        private static bool PressBackspace(UIElement target)
+        {
+            var key=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(desk.Window),
+                                     Environment.TickCount,Key.Back) { RoutedEvent=Keyboard.PreviewKeyDownEvent };
+            target.RaiseEvent(key);
+            return key.Handled;
+        }
+
         private static async Task Run()
         {
             var lib=desk.Library;
@@ -60,11 +68,25 @@ namespace Qiye
             var a=Directory.CreateDirectory(Path.Combine(sample,"Examples","Alpha")).FullName;
             var b=Directory.CreateDirectory(Path.Combine(a,"Beta")).FullName;
             var c=Directory.CreateDirectory(Path.Combine(b,"Gamma")).FullName;
+            var sortRoot=Directory.CreateDirectory(Path.Combine(sample,"SortCheck")).FullName;
+            Directory.CreateDirectory(Path.Combine(sortRoot,"Item 10"));
+            Directory.CreateDirectory(Path.Combine(sortRoot,"Item 2"));
+            Directory.CreateDirectory(Path.Combine(sortRoot,"Item 1"));
+            var hiddenDir=Directory.CreateDirectory(Path.Combine(sortRoot,"HiddenSecret")).FullName;
+            File.SetAttributes(hiddenDir, File.GetAttributes(hiddenDir) | FileAttributes.Hidden);
             var items=new[] {a,b,c}.Select(p=>new Favorite {name=Library.ShortName(p),path=p}).ToList();
             lib.Commit(items);
             desk.Move(items[0],2);
             Expect(new Library(lib.Profile).Items[2].path==a,"favorites persist in order");
             Expect(desk.Get<TreeView>("Folders").Items.Count>=2,"sidebar roots");
+            var computer=(TreeViewItem)desk.Get<TreeView>("Folders").Items[1];
+            await Until(()=>computer.Items.OfType<TreeViewItem>().Any(x=>{
+                var row=x.Header as DockPanel;
+                var tb=row!=null && row.Children.Count>1 ? row.Children[1] as TextBlock : null;
+                return tb!=null && tb.Text.IndexOf(':')>=0 && !tb.Text.EndsWith("\\");
+            }),"async drive volume labels on startup");
+            Expect(desk.Get<Image>("Logo").ActualWidth==20 &&
+                   desk.Get<Button>("HomeTab").TranslatePoint(new Point(),desk.Window).X<=40,"compact brand");
             var width=desk.Get<ColumnDefinition>("SideWidth");
             width.Width=new GridLength(255);
             desk.Window.UpdateLayout();
@@ -73,18 +95,39 @@ namespace Qiye
             Expect(File.ReadAllLines(Path.Combine(lib.Profile,"sidebar.txt"))[1]=="255","remember width");
             desk.Open(a);
             await Until(()=>desk.Active.Ready && PathOf(Selected())==a,"native tab and selected path");
+            Expect(!desk.Get<Button>("Back").IsEnabled && !desk.Get<Button>("Forward").IsEnabled,"initial nav buttons disabled");
             var first=Selected();
             first.IsExpanded=true;
             await Until(()=>first.Items.OfType<TreeViewItem>().Any(x=>PathOf(x)==b),"expand folder");
             var child=first.Items.OfType<TreeViewItem>().Single(x=>PathOf(x)==b);
             ClickFolder(child,MouseButton.Left);
             await Until(()=>desk.Pages.Count==1 && desk.Active.Current==b && PathOf(Selected())==b,"navigate in place");
+            Expect(desk.Get<Button>("Back").IsEnabled && !desk.Get<Button>("Forward").IsEnabled,"back enabled after visit");
             Click("Back");
             await Until(()=>desk.Active.Current==a && PathOf(Selected())==a,"history sync");
+            Expect(!desk.Get<Button>("Back").IsEnabled && desk.Get<Button>("Forward").IsEnabled,"forward enabled after back");
+            desk.Active.Navigate(c);
+            await Until(()=>desk.Active.Current==c && PathOf(Selected())==c,"jump across levels");
+            Expect(desk.Get<Button>("Back").IsEnabled && !desk.Get<Button>("Forward").IsEnabled,"forward cleared on new visit");
+            PressBackspace(desk.Get<TextBox>("Address"));
+            await Task.Delay(150);
+            Expect(desk.Active.Current==c,"no navigation while editing the address");
+            Expect(PressBackspace(desk.Get<TreeView>("Folders")),"Backspace from sidebar");
+            await Until(()=>desk.Active.Current==a && PathOf(Selected())==a,"return to previous directory");
+            Click("Forward");
+            await Until(()=>desk.Active.Current==c,"forward after Backspace");
+            desk.Active.Backspace();
+            await Until(()=>desk.Active.Current==a,"back from forward");
             ClickFolder(child,MouseButton.Middle);
             await Until(()=>desk.Pages.Count==2 && desk.Active.Ready && desk.Active.Current==b,"open child in second tab");
             desk.Open(c);
             await Until(()=>desk.Active.Ready && PathOf(Selected())==c,"expand ancestors on tab open");
+            desk.Active.Backspace();
+            await Until(()=>desk.Active.Current==b && PathOf(Selected())==b,"new tab goes to parent");
+            desk.Active.Backspace();
+            await Until(()=>desk.Active.Current==a && PathOf(Selected())==a,"up twice without bouncing");
+            desk.Active.Navigate(c);
+            await Until(()=>desk.Active.Current==c && PathOf(Selected())==c,"normal navigation after moving up");
             desk.Select(desk.Pages[0]);
             desk.Select(desk.Pages[1]);
             await Until(()=>PathOf(Selected())==b,"switch tabs");
@@ -105,14 +148,77 @@ namespace Qiye
             var reloaded=Selected();
             reloaded.IsExpanded=true;
             await Until(()=>reloaded.Items.OfType<TreeViewItem>().Any(x=>PathOf(x)==newChild),"refresh new subfolder");
+            desk.Open(sortRoot);
+            await Until(()=>desk.Active.Ready && PathOf(Selected())==sortRoot,"open sort check folder");
+            var sortNode=Selected();
+            sortNode.IsExpanded=true;
+            await Until(()=>sortNode.Items.OfType<TreeViewItem>().Count()==3,"filter hidden and load 3 children");
+            var names=sortNode.Items.OfType<TreeViewItem>().Select(x=>Path.GetFileName(PathOf(x))).ToArray();
+            Expect(names[0]=="Item 1" && names[1]=="Item 2" && names[2]=="Item 10","natural sort order and hide hidden folder");
             desk.ToggleCompact();
             Expect(!desk.Get<Grid>("Workspace").IsVisible,"compact strip");
             desk.ToggleCompact();
-            await Until(()=>PathOf(Selected())==c,"return to browser");
+            await Until(()=>PathOf(Selected())==sortRoot,"return to browser");
             foreach (var page in desk.Pages.ToArray()) desk.ClosePage(page);
             Expect(desk.Active==null && desk.Get<Grid>("Home").IsVisible,"close to favorites");
+            var firstCard=(Button)((Grid)desk.Get<WrapPanel>("Cards").Children[0]).Children[0];
+            var mid=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Middle)
+                { RoutedEvent=UIElement.PreviewMouseDownEvent };
+            firstCard.RaiseEvent(mid);
+            await Until(()=>desk.Pages.Count==1 && desk.Active!=null && desk.Active.Ready,"middle click favorite opens tab");
+            foreach (var page in desk.Pages.ToArray()) desk.ClosePage(page);
+            var tempTab=Directory.CreateDirectory(Path.Combine(sample,"TempTab")).FullName;
+            desk.Open(tempTab);
+            desk.Open(b);
+            desk.Open(c);
+            desk.Select(desk.Pages[1]);
+            await Until(()=>desk.Pages.Count==3 && desk.Active.Current==b && desk.Active.Ready,"prepare session tabs");
             Click("TreeSwitch");
             Expect(File.ReadAllLines(Path.Combine(lib.Profile,"sidebar.txt"))[0]=="hidden","remember visibility");
+        }
+
+        private static async Task VerifyPersistence(string profile, string b, string c)
+        {
+            var sessionPath=Path.Combine(profile,"session.txt");
+            Expect(File.Exists(sessionPath),"session file saved on close");
+            var saved=File.ReadAllLines(sessionPath);
+            Expect(saved.Length==5 && saved[0]=="auto" && saved[1]=="1","session format and selected index");
+            Directory.Delete(Path.Combine(sample,"TempTab"));
+            var area=SystemParameters.WorkArea;
+            var inv=System.Globalization.CultureInfo.InvariantCulture;
+            File.WriteAllLines(Path.Combine(profile,"window.txt"), new[] {
+                (area.Left+40).ToString(inv), (area.Top+40).ToString(inv), "920", "540", "0"
+            });
+            File.WriteAllText(Path.Combine(profile,"last-view.txt"), "pinned-strip");
+
+            var compactDesk=new Desk(new Library(profile));
+            compactDesk.Window.ShowActivated=false;
+            compactDesk.Window.ShowInTaskbar=false;
+            compactDesk.Window.Opacity=0;
+            var tcsCompact=new TaskCompletionSource<bool>();
+            compactDesk.Window.ContentRendered+=delegate { tcsCompact.TrySetResult(true); };
+            compactDesk.Window.Show();
+            await tcsCompact.Task;
+            await Task.Delay(80);
+            Expect(compactDesk.Compact,"started in compact strip");
+            compactDesk.Window.Close();
+            Expect(File.ReadAllLines(sessionPath).Length==5,"compact restart preserves saved session");
+
+            File.WriteAllText(Path.Combine(profile,"last-view.txt"), "home");
+            var restoredDesk=new Desk(new Library(profile));
+            restoredDesk.Window.ShowActivated=false;
+            restoredDesk.Window.ShowInTaskbar=false;
+            restoredDesk.Window.Opacity=0;
+            Expect(Math.Abs(restoredDesk.Window.Width-920)<1 && Math.Abs(restoredDesk.Window.Height-540)<1,"restore saved window bounds");
+            var tcsRestore=new TaskCompletionSource<bool>();
+            restoredDesk.Window.ContentRendered+=delegate { tcsRestore.TrySetResult(true); };
+            restoredDesk.Window.Show();
+            await tcsRestore.Task;
+            await Until(()=>restoredDesk.Pages.Count==2 && restoredDesk.Active!=null &&
+                            restoredDesk.Active.Current==b && restoredDesk.Active.Ready,
+                        "async session restore skips missing and preserves selected tab");
+            Expect(restoredDesk.Pages[1].Current==c,"second restored tab matches");
+            restoredDesk.Window.Close();
         }
 
         [STAThread]
@@ -122,7 +228,7 @@ namespace Qiye
             try
             {
                 sample=Path.Combine(Path.GetTempPath(),"Qiye-test-"+Guid.NewGuid().ToString("N"));
-                var app=new Application();
+                var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
                 desk=new Desk(new Library(Path.Combine(sample,"Profile")));
                 desk.Window.ShowActivated=false;
                 desk.Window.ShowInTaskbar=false;
@@ -150,9 +256,18 @@ namespace Qiye
         private static async void Start(object sender,EventArgs e)
         {
             desk.Window.ContentRendered-=Start;
-            try { await Run(); result=0; }
-            catch (Exception ex) { Console.Error.WriteLine(ex); }
-            finally { desk.Window.Close(); }
+            try
+            {
+                await Run();
+                var profile=desk.Library.Profile;
+                var b=Path.Combine(sample,"Examples","Alpha","Beta");
+                var c=Path.Combine(b,"Gamma");
+                desk.Window.Close();
+                await VerifyPersistence(profile,b,c);
+                result=0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); if (desk!=null && desk.Window.IsVisible) desk.Window.Close(); }
+            finally { Application.Current.Shutdown(); }
         }
     }
 }

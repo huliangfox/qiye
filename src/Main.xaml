@@ -138,12 +138,9 @@
    <RowDefinition Height="Auto"/>
    <RowDefinition Height="*"/>
   </Grid.RowDefinitions>
-  <Border Background="#E9EFF1" Name="TitleBand" Padding="12,0,5,0" Height="48">
+  <Border Background="#E9EFF1" Name="TitleBand" Padding="9,0,5,0" Height="48">
    <DockPanel LastChildFill="True">
-    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" Margin="3,0,20,0">
-     <Image Width="26" Height="26" Name="Logo"/>
-     <TextBlock Text="栖页" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" Margin="8,0,0,0"/>
-    </StackPanel>
+    <Image Width="20" Height="20" Name="Logo" DockPanel.Dock="Left" Margin="1,0,8,0" AutomationProperties.Name="栖页"/>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
      <Button Name="TreeSwitch" Style="{StaticResource Quiet}" Height="32" Margin="0,0,3,0" ToolTip="显示或隐藏目录树  Ctrl+B">
       <StackPanel Orientation="Horizontal">
@@ -169,7 +166,7 @@
       <Grid.ColumnDefinitions>
        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
-      <Button Name="HomeTab" Style="{StaticResource Quiet}" VerticalAlignment="Center" Height="33" Padding="13,0" ToolTip="我的收藏  Ctrl+T">
+      <Button Name="HomeTab" Style="{StaticResource Quiet}" VerticalAlignment="Center" Height="33" Padding="9,0" ToolTip="我的收藏  Ctrl+T">
        <StackPanel Orientation="Horizontal">
         <TextBlock FontFamily="Segoe Fluent Icons" Text="&#xE80F;" VerticalAlignment="Center" Margin="0,0,7,0"/>
         <TextBlock Text="收藏夹" FontWeight="SemiBold" FontSize="13"/>
@@ -189,14 +186,14 @@
   <Border Grid.Row="1" Name="Navigation" Visibility="Collapsed" Background="White" Padding="12,9,12,7">
    <DockPanel>
     <StackPanel Orientation="Horizontal" Margin="0,0,6,0" DockPanel.Dock="Left">
-     <Button Name="Back" Style="{StaticResource Glyph}" Content="&#xE72B;" ToolTip="后退  Alt+←"/>
-     <Button Name="Forward" Style="{StaticResource Glyph}" Content="&#xE72A;" ToolTip="前进  Alt+→"/>
+     <Button Name="Back" Style="{StaticResource Glyph}" Content="&#xE72B;" ToolTip="后退  Alt+← / Backspace / 鼠标侧键"/>
+     <Button Name="Forward" Style="{StaticResource Glyph}" Content="&#xE72A;" ToolTip="前进  Alt+→ / 鼠标侧键"/>
      <Button Name="Up" Style="{StaticResource Glyph}" Content="&#xE74A;" ToolTip="上一级  Alt+↑"/>
      <Button Name="Refresh" Style="{StaticResource Glyph}" Content="&#xE72C;" ToolTip="刷新  F5"/>
     </StackPanel>
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="6,0,0,0">
      <Button Name="Star" Style="{StaticResource Glyph}" Content="&#xE734;" ToolTip="收藏当前文件夹  Ctrl+D"/>
-     <Button Name="External" Style="{StaticResource Quiet}" Height="34" Margin="4,0,0,0" ToolTip="在 Windows 文件资源管理器中打开">
+     <Button Name="External" Style="{StaticResource Quiet}" Height="34" Margin="4,0,0,0" ToolTip="在 Windows 文件资源管理器中打开  Ctrl+Shift+E">
       <StackPanel Orientation="Horizontal">
        <TextBlock FontFamily="Segoe Fluent Icons" Text="&#xE8A7;" VerticalAlignment="Center" Margin="0,0,6,0"/>
        <TextBlock Text="资源管理器" FontSize="13"/>

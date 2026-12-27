@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,6 +14,12 @@ namespace Qiye
 {
     internal sealed partial class Desk
     {
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        private static extern int StrCmpLogicalW(string x, string y);
+        [DllImport("shell32.dll")]
+        private static extern int SHGetKnownFolderPath(ref Guid rfid, uint flags, IntPtr token, out IntPtr path);
+
+        private static readonly FontFamily IconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
         private TreeView folders;
         private ColumnDefinition sideWidth;
         private TreeViewItem computer;
@@ -124,13 +132,59 @@ namespace Qiye
             AddPlace(shortcuts,"桌面",Environment.SpecialFolder.DesktopDirectory,"\uE7F4");
             AddPlace(shortcuts,"文档",Environment.SpecialFolder.MyDocuments,"\uE8A5");
             AddPlace(shortcuts,"图片",Environment.SpecialFolder.MyPictures,"\uEB9F");
-            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
-            if (Directory.Exists(downloads)) shortcuts.Items.Add(Node("下载", downloads, "\uE896"));
+            var downloads = GetDownloadsPath();
+            if (!String.IsNullOrWhiteSpace(downloads) && (downloads.StartsWith(@"\\") || Directory.Exists(downloads)))
+                shortcuts.Items.Add(Node("下载", downloads, "\uE896"));
 
             computer = Section("此电脑");
+            int version = treeVersion;
             foreach (string root in Environment.GetLogicalDrives())
-                computer.Items.Add(Node(root,root,"\uEDA2"));
+            {
+                var driveNode = Node(root, root, "\uEDA2");
+                computer.Items.Add(driveNode);
+                LoadDriveLabel(driveNode, root, version);
+            }
             FollowFolder();
+        }
+
+        private static string GetDownloadsPath()
+        {
+            var id = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+            IntPtr ptr;
+            if (SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out ptr) == 0 && ptr != IntPtr.Zero)
+            {
+                try
+                {
+                    var known = Marshal.PtrToStringUni(ptr);
+                    if (!String.IsNullOrWhiteSpace(known)) return known;
+                }
+                finally { Marshal.FreeCoTaskMem(ptr); }
+            }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        }
+
+        private void LoadDriveLabel(Branch node, string root, int version)
+        {
+            Task.Run(delegate {
+                try
+                {
+                    var info = new DriveInfo(root);
+                    if (!info.IsReady) return;
+                    string label = info.VolumeLabel;
+                    string letter = root.TrimEnd('\\');
+                    string caption = String.IsNullOrWhiteSpace(label) ? letter : label + " (" + letter + ")";
+                    Window.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
+                        if (version != treeVersion || isClosed) return;
+                        var row = node.Header as DockPanel;
+                        if (row != null && row.Children.Count > 1)
+                        {
+                            var text = row.Children[1] as TextBlock;
+                            if (text != null) text.Text = caption;
+                        }
+                    }));
+                }
+                catch { }
+            });
         }
 
         private void AddPlace(TreeViewItem group,string label,Environment.SpecialFolder special,string icon)
@@ -145,7 +199,7 @@ namespace Qiye
             FrameworkElement icon;
             if (symbol==null) icon = new Image { Source=folder, Width=17, Height=17 };
             else icon = new TextBlock { Text=symbol, Width=17, FontSize=15, Foreground=Teal,
-                FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),VerticalAlignment=VerticalAlignment.Center };
+                FontFamily=IconFont,VerticalAlignment=VerticalAlignment.Center };
             icon.Margin = new Thickness(0,0,8,0);
             row.Children.Add(icon);
             row.Children.Add(new TextBlock { Text=caption, VerticalAlignment=VerticalAlignment.Center,
@@ -170,8 +224,9 @@ namespace Qiye
                 MenuItem(menu,"在新标签页中打开",delegate { GoTo(node,true); });
                 MenuItem(menu,Library.Find(path)==null ? "添加到收藏夹…" : "编辑收藏…",
                     delegate { Guard(delegate { Edit(Library.Find(path),path); }); });
-                MenuItem(menu,"复制路径",delegate { Guard(delegate { Clipboard.SetText(path); }); });
+                MenuItem(menu,"复制路径",delegate { Guard(delegate { CopyPath(path); }); });
                 MenuItem(menu,"在资源管理器中打开",delegate { Guard(delegate { OpenExternal(path); }); });
+                MenuItem(menu,"在此处打开终端",delegate { Guard(delegate { OpenTerminal(path); }); });
                 row.ContextMenu = menu;
             };
             return node;
@@ -182,7 +237,7 @@ namespace Qiye
             int version = ++navigationVersion;
             string path = node.Location;
             bool exists = await Task.Run(()=>Directory.Exists(path));
-            if (version!=navigationVersion || !Window.IsLoaded) return;
+            if (version!=navigationVersion || isClosed) return;
             if (!exists)
             {
                 MessageBox.Show(Window,"暂时无法访问文件夹。\n"+path,"栖页");
@@ -208,21 +263,33 @@ namespace Qiye
             {
                 string path=node.Location;
                 var children=await Task.Run(delegate {
-                    var result=Directory.GetDirectories(path);
-                    Array.Sort(result,StringComparer.CurrentCultureIgnoreCase);
+                    var list=new List<DirectoryInfo>();
+                    foreach (var dir in new DirectoryInfo(path).EnumerateDirectories())
+                    {
+                        try
+                        {
+                            if ((dir.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                        }
+                        catch { continue; }
+                        list.Add(dir);
+                    }
+                    var result=list.ToArray();
+                    Array.Sort(result,delegate(DirectoryInfo a,DirectoryInfo b) {
+                        return StrCmpLogicalW(a.Name,b.Name);
+                    });
                     return result;
                 });
-                if (version!=treeVersion || !Window.IsLoaded) return;
+                if (version!=treeVersion || isClosed) return;
                 node.Items.Clear();
                 for (int i=0;i<children.Length;i++)
                 {
                     if (i>0 && i%100==0)
                     {
                         await Dispatcher.Yield(DispatcherPriority.Background);
-                        if (version!=treeVersion || !Window.IsLoaded) return;
+                        if (version!=treeVersion || isClosed) return;
                     }
-                    string child=children[i];
-                    node.Items.Add(Node(Path.GetFileName(child),child,null));
+                    var child=children[i];
+                    node.Items.Add(Node(child.Name,child.FullName,null));
                 }
             }
             catch (Exception ex)
@@ -260,7 +327,7 @@ namespace Qiye
             {
                 current.IsExpanded=true;
                 await EnsureChildren(current);
-                if (version!=navigationVersion || !Window.IsLoaded) return;
+                if (version!=navigationVersion || isClosed) return;
                 string path=Path.Combine(current.Location,part);
                 var next=current.Items.OfType<Branch>().FirstOrDefault(x=>Library.Same(x.Location,path));
                 if (next==null)
@@ -273,7 +340,7 @@ namespace Qiye
             }
             current.IsSelected=true;
             await Dispatcher.Yield(DispatcherPriority.Background);
-            if (version==navigationVersion && Window.IsLoaded)
+            if (version==navigationVersion && !isClosed)
                 Reveal((FrameworkElement)current.Header);
         }
 

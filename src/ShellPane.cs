@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -96,6 +97,7 @@ namespace Qiye
         [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RectNative rect);
         [DllImport("user32.dll")] static extern IntPtr GetFocus();
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
         [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
         [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
         static extern int SHParseDisplayName(string name, IntPtr context, out IntPtr id, uint flags, IntPtr attrs);
@@ -110,6 +112,13 @@ namespace Qiye
         private uint cookie;
         private bool subscribed;
         private bool initialized;
+        private enum Navigation { Visit, Back, Forward, ParentFallback }
+        private Navigation pending;
+        private int backDepth;
+        private int forwardDepth;
+
+        internal bool CanGoBack { get { return backDepth > 0; } }
+        internal bool CanGoForward { get { return forwardDepth > 0; } }
 
         internal ShellPane(string path) { Current = path; }
 
@@ -140,12 +149,28 @@ namespace Qiye
                 sink.Completed = delegate(string path) {
                     Dispatcher.BeginInvoke(new Action(delegate {
                         if (parent == IntPtr.Zero) return;
+                        // Explorer reports success even at the start of the travel log.
+                        // Count completed visits only, and avoid bouncing back into a child
+                        // after Backspace moved up from a freshly opened folder.
+                        if (Ready && !Library.Same(Current,path))
+                        {
+                            if (pending==Navigation.Back) { backDepth=Math.Max(0,backDepth-1); forwardDepth++; }
+                            else if (pending==Navigation.Forward) { backDepth++; forwardDepth=Math.Max(0,forwardDepth-1); }
+                            else if (pending==Navigation.Visit) { backDepth++; forwardDepth=0; }
+                            else if (pending==Navigation.ParentFallback) { forwardDepth=0; }
+                        }
+                        pending=Navigation.Visit;
                         Current = path;
                         Ready = true;
                         if (Changed != null) Changed();
                     }));
                 };
-                sink.Failed = delegate { Report("该文件夹当前无法访问。"); };
+                sink.Failed = delegate {
+                    Dispatcher.BeginInvoke(new Action(delegate {
+                        pending=Navigation.Visit;
+                        if (parent != IntPtr.Zero && Fault != null) Fault("该文件夹当前无法访问。");
+                    }));
+                };
                 browser.Advise(sink, out cookie);
                 subscribed = true;
                 Navigate(Current);
@@ -162,18 +187,44 @@ namespace Qiye
 
         internal void Navigate(string path)
         {
+            Navigate(path, Navigation.Visit);
+        }
+
+        private void Navigate(string path, Navigation mode)
+        {
             if (browser == null) { Current = path; return; }
+            pending = mode;
             IntPtr id;
-            Marshal.ThrowExceptionForHR(SHParseDisplayName(path, IntPtr.Zero, out id, 0, IntPtr.Zero));
-            try { browser.BrowseToIDList(id, 0); }
-            finally { Marshal.FreeCoTaskMem(id); }
+            try
+            {
+                Marshal.ThrowExceptionForHR(SHParseDisplayName(path, IntPtr.Zero, out id, 0, IntPtr.Zero));
+                try { browser.BrowseToIDList(id, 0); }
+                finally { Marshal.FreeCoTaskMem(id); }
+            }
+            catch
+            {
+                pending = Navigation.Visit;
+                throw;
+            }
         }
 
         internal void Travel(bool back)
         {
             if (browser == null) return;
+            if (back && backDepth <= 0) return;
+            if (!back && forwardDepth <= 0) return;
+            pending = back ? Navigation.Back : Navigation.Forward;
             try { browser.BrowseToIDList(IntPtr.Zero, back ? 0x4000U : 0x8000U); }
-            catch (COMException) { /* End of native navigation history. */ }
+            catch (COMException) { pending = Navigation.Visit; }
+        }
+
+        internal void Backspace()
+        {
+            if (!Ready || pending!=Navigation.Visit) return;
+            if (backDepth>0) { Travel(true); return; }
+            var up=Directory.GetParent(Current);
+            if (up==null) return;
+            Navigate(up.FullName, Navigation.ParentFallback);
         }
 
         internal void RefreshView()
@@ -192,9 +243,25 @@ namespace Qiye
             return view;
         }
 
+        internal bool OwnsHandle(IntPtr hwnd)
+        {
+            return parent != IntPtr.Zero && (hwnd == parent || IsChild(parent, hwnd));
+        }
+
         internal bool HasNativeFocus
         {
             get { return parent != IntPtr.Zero && IsChild(parent, GetFocus()); }
+        }
+
+        internal bool HasFileListFocus
+        {
+            get
+            {
+                var name=new StringBuilder(80);
+                GetClassName(GetFocus(),name,name.Capacity);
+                string control=name.ToString();
+                return control=="DirectUIHWND" || control=="SysListView32" || control=="SHELLDLL_DefView";
+            }
         }
 
         internal bool Translate(ref MSG msg)

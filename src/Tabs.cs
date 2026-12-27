@@ -24,6 +24,19 @@ namespace Qiye
             CheckFolder(path);
             Process.Start(new ProcessStartInfo {FileName=path,UseShellExecute=true,Verb="open"});
         }
+        static void OpenTerminal(string path)
+        {
+            CheckFolder(path);
+            try
+            {
+                string argPath = path.EndsWith("\\") ? path + "\\" : path;
+                Process.Start(new ProcessStartInfo {FileName="wt.exe",Arguments="-d \""+argPath+"\"",WorkingDirectory=path,UseShellExecute=true});
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                Process.Start(new ProcessStartInfo {FileName="powershell.exe",WorkingDirectory=path,UseShellExecute=true});
+            }
+        }
         private string Caption(ShellPane page)
         {
             var item=Library.Find(page.Current);
@@ -153,6 +166,8 @@ namespace Qiye
             star.Foreground=saved ? ColorOf("#DA901B") : Ink;
             star.Content=saved ? "\uE735" : "\uE734";
             star.ToolTip=saved ? "编辑当前收藏  Ctrl+D" : "收藏当前文件夹  Ctrl+D";
+            Get<Button>("Back").IsEnabled=Active.CanGoBack;
+            Get<Button>("Forward").IsEnabled=Active.CanGoForward;
             Get<Button>("Up").IsEnabled=Directory.GetParent(Active.Current)!=null;
         }
         private void Parent()
@@ -168,8 +183,10 @@ namespace Qiye
             var add=MenuItem(menu, favorite==null ? "添加到收藏夹…" : "编辑收藏…",
                 delegate { Guard(delegate { Edit(Library.Find(page.Current),page.Current); }); });
             if (page==Active) add.InputGestureText="Ctrl+D";
-            MenuItem(menu,"复制文件夹路径",delegate { Guard(delegate { Clipboard.SetText(page.Current); }); });
+            var copy=MenuItem(menu,"复制文件夹路径",delegate { Guard(delegate { CopyPath(page.Current); }); });
+            if (page==Active) copy.InputGestureText="Ctrl+Shift+C";
             MenuItem(menu,"在资源管理器中打开",delegate { Guard(delegate { OpenExternal(page.Current); }); });
+            MenuItem(menu,"在此处打开终端",delegate { Guard(delegate { OpenTerminal(page.Current); }); });
             MenuItem(menu,"复制标签页",delegate {
                 Guard(delegate {
                     CheckFolder(page.Current);
@@ -316,8 +333,11 @@ namespace Qiye
             }
             if (mods==ModifierKeys.Control && key==Key.D) { CurrentFavorite(); return true; }
             if (Active==null) return false;
+            if (mods==ModifierKeys.None && key==Key.Back) { Active.Backspace(); return true; }
             if (mods==ModifierKeys.Control && key==Key.W) { ClosePage(Active); return true; }
             if (mods==ModifierKeys.Control && key==Key.L) { address.Focus(); address.SelectAll(); return true; }
+            if (mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.C) { CopyPath(Active.Current); return true; }
+            if (mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.E) { OpenExternal(Active.Current); return true; }
             if (mods==ModifierKeys.Alt && key==Key.Up) { Parent(); return true; }
             if (mods==ModifierKeys.Alt && key==Key.Left) { Active.Travel(true); return true; }
             if (mods==ModifierKeys.Alt && key==Key.Right) { Active.Travel(false); return true; }
@@ -326,9 +346,23 @@ namespace Qiye
         }
         private void NativeKeys(ref MSG message,ref bool handled)
         {
-            if (handled || Active==null || Compact || !Window.IsEnabled || !Active.HasNativeFocus) return;
+            if (handled || Active==null || Compact || !Window.IsEnabled) return;
+            if ((message.message==0x020B || message.message==0x020C) && Active.OwnsHandle(message.hwnd))
+            {
+                int button=(int)((message.wParam.ToInt64()>>16)&0xFFFF);
+                if (button==1 || button==2)
+                {
+                    if (message.message==0x020B)
+                        Guard(delegate { Active.Travel(button==1); });
+                    handled=true;
+                }
+                return;
+            }
+            if (!Active.HasNativeFocus) return;
             if (message.message!=0x100 && message.message!=0x104) return;
             Key key=KeyInterop.KeyFromVirtualKey(message.wParam.ToInt32());
+            // Explorer hosts the rename editor in a child window. Let it receive editing keys.
+            if (key==Key.Back && !Active.HasFileListFocus) return;
             try
             {
                 if (Shortcut(key,Keyboard.Modifiers)) { handled=true; return; }

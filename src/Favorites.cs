@@ -105,7 +105,8 @@ namespace Qiye
                 Open(f.path);
             }); });
             MenuItem(menu,"在资源管理器中打开",delegate { Guard(delegate { OpenExternal(f.path); }); });
-            MenuItem(menu,"复制路径",delegate { Guard(delegate { Clipboard.SetText(f.path); Status("已复制路径"); }); });
+            MenuItem(menu,"在此处打开终端",delegate { Guard(delegate { OpenTerminal(f.path); }); });
+            MenuItem(menu,"复制路径",delegate { Guard(delegate { CopyPath(f.path); }); });
             menu.Items.Add(new Separator());
             MenuItem(menu,"编辑名称和路径…",delegate { Guard(delegate { Edit(f,null); }); });
             if (Library.Items.IndexOf(f)>0)
@@ -116,7 +117,17 @@ namespace Qiye
         private void BindDrag(Button b, Favorite f)
         {
             b.Tag=f;
-            b.ContextMenu=Actions(f);
+            b.ContextMenu=Menu();
+            b.ContextMenuOpening+=delegate { b.ContextMenu=Actions(f); };
+            b.PreviewMouseDown+=delegate(object s,MouseButtonEventArgs e) {
+                if (e.ChangedButton!=MouseButton.Middle) return;
+                e.Handled=true;
+                Guard(delegate {
+                    if (!Directory.Exists(f.path)) { Use(f); return; }
+                    if (Compact) OpenExternal(f.path);
+                    else Select(Insert(f.path, Pages.Count));
+                });
+            };
             b.PreviewMouseLeftButtonDown+=delegate(object s,MouseButtonEventArgs e) {
                 dragCandidate=f;
                 dragPoint=e.GetPosition(Window);
