@@ -1,0 +1,296 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Qiye
+{
+    internal sealed partial class Desk
+    {
+        private TreeView folders;
+        private ColumnDefinition sideWidth;
+        private TreeViewItem computer;
+        private bool showSidebar = true;
+        private int savedWidth = 224;
+        private int navigationVersion;
+        private int treeVersion;
+        private string sidebarFile;
+
+        private sealed class Branch : TreeViewItem
+        {
+            internal string Location;
+            internal Task Loading;
+        }
+
+        private void SetupSidebar()
+        {
+            folders = Get<TreeView>("Folders");
+            sideWidth = Get<ColumnDefinition>("SideWidth");
+            sidebarFile = Path.Combine(Library.Profile, "sidebar.txt");
+            try
+            {
+                if (File.Exists(sidebarFile))
+                {
+                    var lines = File.ReadAllLines(sidebarFile);
+                    int width;
+                    if (lines.Length >= 2 && Int32.TryParse(lines[1], out width))
+                    {
+                        showSidebar = lines[0] != "hidden";
+                        savedWidth = Math.Max(145, Math.Min(440, width));
+                    }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+
+            Click("TreeSwitch", ToggleSidebar);
+            Click("TreeReload", ReloadFolders);
+            Click("Locate", FollowFolder);
+            Get<GridSplitter>("SideSplit").DragCompleted += delegate {
+                savedWidth = (int)Math.Round(sideWidth.ActualWidth);
+                SaveSidebar();
+            };
+            Get<Grid>("Home").SizeChanged += delegate(object sender, SizeChangedEventArgs e) {
+                Get<Border>("SearchBorder").Width = Math.Max(155, Math.Min(260,e.NewSize.Width-360));
+            };
+            Get<Grid>("Workspace").SizeChanged += delegate(object sender, SizeChangedEventArgs e) {
+                sideWidth.MaxWidth = Math.Min(440, Math.Max(145,e.NewSize.Width-520));
+            };
+            folders.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                var node = folders.SelectedItem as Branch;
+                if (e.Key == Key.Enter && node != null)
+                {
+                    e.Handled = true;
+                    GoTo(node, Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+                }
+                else if (e.Key == Key.F5)
+                {
+                    e.Handled = true;
+                    ReloadFolders();
+                }
+            };
+            DisplaySidebar();
+        }
+
+        private void SaveSidebar()
+        {
+            try { File.WriteAllLines(sidebarFile, new[] {showSidebar ? "visible" : "hidden",savedWidth.ToString()}); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void ToggleSidebar()
+        {
+            showSidebar = !showSidebar;
+            DisplaySidebar();
+            SaveSidebar();
+        }
+
+        private void DisplaySidebar()
+        {
+            var toggle = Get<Button>("TreeSwitch");
+            toggle.Background = showSidebar ? ColorOf("#CDE7E3") : Brushes.Transparent;
+            toggle.Foreground = showSidebar ? Teal : Ink;
+            toggle.ToolTip = showSidebar ? "隐藏目录树  Ctrl+B" : "显示目录树  Ctrl+B";
+            Show("Sidebar", showSidebar);
+            Show("SideSplit", showSidebar);
+            sideWidth.MinWidth = showSidebar ? 145 : 0;
+            sideWidth.Width = new GridLength(showSidebar ? savedWidth : 0);
+            if (showSidebar && computer == null) ReloadFolders();
+            else FollowFolder();
+        }
+
+        private TreeViewItem Section(string caption)
+        {
+            var header = Label(caption,13,Ink);
+            header.FontWeight = FontWeights.SemiBold;
+            var group = new TreeViewItem { Header=header, Style=(Style)Window.Resources["Branch"] };
+            folders.Items.Add(group);
+            group.IsExpanded = true;
+            return group;
+        }
+
+        private void ReloadFolders()
+        {
+            treeVersion++;
+            navigationVersion++;
+            folders.Items.Clear();
+            var shortcuts = Section("常用位置");
+            AddPlace(shortcuts,"桌面",Environment.SpecialFolder.DesktopDirectory,"\uE7F4");
+            AddPlace(shortcuts,"文档",Environment.SpecialFolder.MyDocuments,"\uE8A5");
+            AddPlace(shortcuts,"图片",Environment.SpecialFolder.MyPictures,"\uEB9F");
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+            if (Directory.Exists(downloads)) shortcuts.Items.Add(Node("下载", downloads, "\uE896"));
+
+            computer = Section("此电脑");
+            foreach (string root in Environment.GetLogicalDrives())
+                computer.Items.Add(Node(root,root,"\uEDA2"));
+            FollowFolder();
+        }
+
+        private void AddPlace(TreeViewItem group,string label,Environment.SpecialFolder special,string icon)
+        {
+            string path = Environment.GetFolderPath(special, Environment.SpecialFolderOption.DoNotVerify);
+            if (!String.IsNullOrWhiteSpace(path)) group.Items.Add(Node(label,path,icon));
+        }
+
+        private Branch Node(string caption,string path,string symbol)
+        {
+            var row = new DockPanel { Background=Brushes.Transparent,Cursor=Cursors.Hand,ToolTip=path };
+            FrameworkElement icon;
+            if (symbol==null) icon = new Image { Source=folder, Width=17, Height=17 };
+            else icon = new TextBlock { Text=symbol, Width=17, FontSize=15, Foreground=Teal,
+                FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),VerticalAlignment=VerticalAlignment.Center };
+            icon.Margin = new Thickness(0,0,8,0);
+            row.Children.Add(icon);
+            row.Children.Add(new TextBlock { Text=caption, VerticalAlignment=VerticalAlignment.Center,
+                                              Margin=new Thickness(0,0,12,0) });
+            var node = new Branch { Location=path, Header=row, Style=(Style)Window.Resources["Branch"] };
+            // The placeholder gives each unopened folder an expander without querying every child.
+            node.Items.Add(Label("正在读取…",12,Muted));
+            node.Expanded += async delegate(object sender, RoutedEventArgs e) {
+                if (e.OriginalSource==node) await EnsureChildren(node);
+            };
+            row.MouseDown += delegate(object sender, MouseButtonEventArgs e) {
+                if (e.ChangedButton!=MouseButton.Left && e.ChangedButton!=MouseButton.Middle) return;
+                e.Handled = true;
+                if (e.ClickCount==2) { node.IsExpanded=!node.IsExpanded; return; }
+                node.Focus();
+                node.IsSelected = true;
+                GoTo(node, e.ChangedButton==MouseButton.Middle || Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+            };
+            row.ContextMenu = Menu();
+            row.ContextMenuOpening += delegate {
+                var menu = Menu();
+                MenuItem(menu,"在新标签页中打开",delegate { GoTo(node,true); });
+                MenuItem(menu,Library.Find(path)==null ? "添加到收藏夹…" : "编辑收藏…",
+                    delegate { Guard(delegate { Edit(Library.Find(path),path); }); });
+                MenuItem(menu,"复制路径",delegate { Guard(delegate { Clipboard.SetText(path); }); });
+                MenuItem(menu,"在资源管理器中打开",delegate { Guard(delegate { OpenExternal(path); }); });
+                row.ContextMenu = menu;
+            };
+            return node;
+        }
+
+        private async void GoTo(Branch node, bool newPage)
+        {
+            int version = ++navigationVersion;
+            string path = node.Location;
+            bool exists = await Task.Run(()=>Directory.Exists(path));
+            if (version!=navigationVersion || !Window.IsLoaded) return;
+            if (!exists)
+            {
+                MessageBox.Show(Window,"暂时无法访问文件夹。\n"+path,"栖页");
+                FollowFolder();
+                return;
+            }
+            Guard(delegate {
+                if (newPage || Active==null) Select(Insert(path, Pages.Count));
+                else if (!Library.Same(Active.Current,path)) Active.Navigate(path);
+            });
+        }
+
+        private Task EnsureChildren(Branch node)
+        {
+            if (node.Loading==null) node.Loading=LoadChildren(node);
+            return node.Loading;
+        }
+
+        private async Task LoadChildren(Branch node)
+        {
+            int version=treeVersion;
+            try
+            {
+                string path=node.Location;
+                var children=await Task.Run(delegate {
+                    var result=Directory.GetDirectories(path);
+                    Array.Sort(result,StringComparer.CurrentCultureIgnoreCase);
+                    return result;
+                });
+                if (version!=treeVersion || !Window.IsLoaded) return;
+                node.Items.Clear();
+                for (int i=0;i<children.Length;i++)
+                {
+                    if (i>0 && i%100==0)
+                    {
+                        await Dispatcher.Yield(DispatcherPriority.Background);
+                        if (version!=treeVersion || !Window.IsLoaded) return;
+                    }
+                    string child=children[i];
+                    node.Items.Add(Node(Path.GetFileName(child),child,null));
+                }
+            }
+            catch (Exception ex)
+            {
+                node.Items.Clear();
+                var notice=Label("无法读取，请刷新重试",12,Muted);
+                notice.ToolTip=ex.Message;
+                node.Items.Add(notice);
+            }
+        }
+
+        // Ignore slow completions from a previous tab or a hidden/refreshed tree.
+        private async void FollowFolder()
+        {
+            int version=++navigationVersion;
+            Get<Button>("Locate").IsEnabled=Active!=null;
+            if (!showSidebar || Compact || computer==null) return;
+            if (Active==null)
+            {
+                var selected=folders.SelectedItem as Branch;
+                if (selected!=null) selected.IsSelected=false;
+                return;
+            }
+            string target=Active.Current;
+            string root=Path.GetPathRoot(target);
+            if (String.IsNullOrEmpty(root)) return;
+            computer.IsExpanded=true;
+            Branch current=computer.Items.OfType<Branch>().FirstOrDefault(x=>Library.Same(x.Location,root));
+            if (current==null)
+            {
+                current=Node(root,root,"\uE968");
+                computer.Items.Add(current);
+            }
+            foreach (string part in target.Substring(root.Length).Split(new[]{'\\'},StringSplitOptions.RemoveEmptyEntries))
+            {
+                current.IsExpanded=true;
+                await EnsureChildren(current);
+                if (version!=navigationVersion || !Window.IsLoaded) return;
+                string path=Path.Combine(current.Location,part);
+                var next=current.Items.OfType<Branch>().FirstOrDefault(x=>Library.Same(x.Location,path));
+                if (next==null)
+                {
+                    // An accessible descendant may be new, or its parent may not be listable.
+                    next=Node(part,path,null);
+                    current.Items.Add(next);
+                }
+                current=next;
+            }
+            current.IsSelected=true;
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (version==navigationVersion && Window.IsLoaded)
+                Reveal((FrameworkElement)current.Header);
+        }
+
+        private static void Reveal(FrameworkElement header)
+        {
+            // A stretched header can be as wide as the longest item in any expanded branch.
+            // Position its leading icon and label, keeping the nearby expanders in view.
+            DependencyObject parent=VisualTreeHelper.GetParent(header);
+            while (parent!=null && !(parent is ScrollViewer))
+                parent=VisualTreeHelper.GetParent(parent);
+            var scroll=parent as ScrollViewer;
+            if (scroll==null) return;
+            var point=header.TranslatePoint(new Point(),scroll);
+            double indent=point.X+scroll.HorizontalOffset;
+            scroll.ScrollToHorizontalOffset(Math.Max(0,indent-Math.Max(35,scroll.ViewportWidth-125)));
+            if (point.Y<3 || point.Y+header.ActualHeight>scroll.ViewportHeight-3)
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset+point.Y-scroll.ViewportHeight*0.55);
+        }
+    }
+}
