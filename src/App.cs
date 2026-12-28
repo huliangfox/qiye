@@ -20,7 +20,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("SuperEx · Super Explorer")]
-[assembly: AssemblyVersion("1.4.2.0")]
+[assembly: AssemblyVersion("1.4.3.0")]
 [assembly: AssemblyProduct("SuperEx")]
 [assembly: ComVisible(false)]
 
@@ -110,14 +110,14 @@ namespace Qiye
         private bool fullPin, miniPin = true;
         private bool maximizedFromStrip, startMaximized;
         private bool restoreSession = true, sessionPendingRestore, isClosed;
-        private bool darkTheme;
+        private bool darkTheme, showFavBar, compactTabs;
         private string hotkeyMode = "win+e";
         private bool hotkeyRegistered;
         private IntPtr kbHook;
         private LowLevelKeyboardProc kbHookProc;
         private bool winEHeld, swallowEUp;
         private HwndSource hwndSource;
-        private readonly string modeFile, windowFile, sessionFile, themeFile, hotkeyFile;
+        private readonly string modeFile, windowFile, sessionFile, themeFile, hotkeyFile, favBarFile, tabModeFile;
         private Rect normalBounds;
         private WindowState normalState;
         private readonly TextBox search, address;
@@ -261,6 +261,8 @@ namespace Qiye
             sessionFile = Path.Combine(library.Profile,"session.txt");
             themeFile = Path.Combine(library.Profile,"theme.txt");
             hotkeyFile = Path.Combine(library.Profile,"hotkey.txt");
+            favBarFile = Path.Combine(library.Profile,"favbar.txt");
+            tabModeFile = Path.Combine(library.Profile,"tabmode.txt");
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
                 Window = (Window)XamlReader.Load(stream);
             search = Get<TextBox>("Search");
@@ -272,9 +274,9 @@ namespace Qiye
             Window.Icon = LoadImage("brand.png");
             Get<Image>("Logo").Source = Window.Icon;
             WindowChrome.SetWindowChrome(Window, new WindowChrome {
-                CaptionHeight=44, GlassFrameThickness=new Thickness(0), UseAeroCaptionButtons=false,
+                CaptionHeight=38, GlassFrameThickness=new Thickness(0), UseAeroCaptionButtons=false,
                 ResizeBorderThickness=new Thickness(6), CornerRadius=new CornerRadius(0) });
-            foreach (var name in new[] {"HomeTab","TabList","NewTab","TreeSwitch","Compact","Pin","ThemeSwitch","LangSwitch","More","Min","Max","Exit"})
+            foreach (var name in new[] {"HomeTab","TabList","NewTab","TreeSwitch","Compact","Pin","More","Min","Max","Exit"})
                 WindowChrome.SetIsHitTestVisibleInChrome(Get<Button>(name),true);
             var area = SystemParameters.WorkArea;
             Window.Width = Math.Min(Window.Width, area.Width - 30);
@@ -283,6 +285,8 @@ namespace Qiye
             LoadSessionSetting();
             LoadThemeSetting();
             LoadHotkeySetting();
+            LoadFavBarSetting();
+            LoadTabModeSetting();
             Window.SourceInitialized += delegate {
                 ApplyDwm(Window, darkTheme);
                 var hwnd = new WindowInteropHelper(Window).Handle;
@@ -314,9 +318,7 @@ namespace Qiye
                 else fullPin = !fullPin;
                 SetPin();
             });
-            Click("ThemeSwitch", delegate { SetTheme(!darkTheme); });
             Click("Compact", ToggleCompact);
-            Click("LangSwitch", LanguageMenu);
             Click("More", Options);
             Click("HomeTab", delegate { Select(null); });
             Click("NewTab", OpenNewTab);
@@ -396,6 +398,7 @@ namespace Qiye
             };
             cards.SizeChanged += delegate { SizeCards(); };
             strip.SizeChanged += delegate { SizeCompact(); };
+            Get<DockPanel>("TabStripHost").SizeChanged += delegate { RenderTabs(); };
             Get<ScrollViewer>("TabScroll").PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e) {
                 var scroll = (ScrollViewer)s;
                 scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - e.Delta);
@@ -566,6 +569,40 @@ namespace Qiye
             catch (UnauthorizedAccessException) { }
         }
 
+        private void LoadFavBarSetting()
+        {
+            if (!File.Exists(favBarFile)) return;
+            try { showFavBar = String.Equals(File.ReadAllText(favBarFile).Trim(), "visible", StringComparison.OrdinalIgnoreCase); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal void ToggleFavBar()
+        {
+            showFavBar = !showFavBar;
+            try { File.WriteAllText(favBarFile, showFavBar ? "visible" : "hidden"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            Layout();
+        }
+
+        private void LoadTabModeSetting()
+        {
+            if (!File.Exists(tabModeFile)) return;
+            try { compactTabs = String.Equals(File.ReadAllText(tabModeFile).Trim(), "compact", StringComparison.OrdinalIgnoreCase); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal void ToggleCompactTabs()
+        {
+            compactTabs = !compactTabs;
+            try { File.WriteAllText(tabModeFile, compactTabs ? "compact" : "auto"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            RenderTabs();
+        }
+
         private void ApplyThemeResources(bool dark)
         {
             var r = Window.Resources;
@@ -635,9 +672,6 @@ namespace Qiye
                 r["BrandGradHover"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#2563EB",0.0), Tuple.Create("#4F46E5",0.52), Tuple.Create("#06B6D4",1.0));
                 r["HeroGlow"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#283B82F6",0.0), Tuple.Create("#246366F1",0.45), Tuple.Create("#1E06B6D4",0.82), Tuple.Create("#001B1E28",1.0));
             }
-            var themeBtn = Get<Button>("ThemeSwitch");
-            themeBtn.Content = dark ? "\uE706" : "\uE708";
-            themeBtn.ToolTip = dark ? I18n.T("top.themeLightTip") : I18n.T("top.themeDarkTip");
         }
 
         private static string NormalizeHotkey(string mode)
@@ -797,17 +831,13 @@ namespace Qiye
         private void ApplyStaticText()
         {
             System.Windows.Automation.AutomationProperties.SetName(Get<Image>("Logo"), I18n.T("app.shortName"));
-            Get<TextBlock>("TreeSwitchLabel").Text = I18n.T("top.tree");
             Get<Button>("Compact").ToolTip = I18n.T("top.compactTip");
             Get<TextBlock>("CompactLabel").Text = Compact ? I18n.T("top.expand") : I18n.T("top.compact");
-            Get<Button>("ThemeSwitch").ToolTip = darkTheme ? I18n.T("top.themeLightTip") : I18n.T("top.themeDarkTip");
-            Get<Button>("LangSwitch").ToolTip = I18n.T("top.langTip");
             Get<Button>("More").ToolTip = I18n.T("top.moreTip");
             Get<Button>("Min").ToolTip = I18n.T("top.minTip");
             Get<Button>("Max").ToolTip = Window.WindowState == WindowState.Maximized ? I18n.T("top.restoreTip") : I18n.T("top.maxTip");
             Get<Button>("Exit").ToolTip = I18n.T("top.closeTip");
             Get<Button>("HomeTab").ToolTip = I18n.T("top.homeTip");
-            Get<TextBlock>("HomeTabLabel").Text = I18n.T("top.home");
             Get<Button>("NewTab").ToolTip = I18n.T("top.newTabTip");
             Get<Button>("TabList").ToolTip = I18n.T("top.tabListTip");
             Get<TextBlock>("CompactHint").Text = I18n.T("top.compactHint");
@@ -817,7 +847,6 @@ namespace Qiye
             Get<Button>("Refresh").ToolTip = I18n.T("nav.refreshTip");
             Get<Button>("TermBtn").ToolTip = I18n.T("menu.openTerminal");
             Get<Button>("External").ToolTip = I18n.T("nav.explorerTip");
-            Get<TextBlock>("ExternalLabel").Text = I18n.T("nav.explorer");
             address.ToolTip = I18n.T("nav.addressTip");
             Get<Button>("TreeReload").ToolTip = I18n.T("side.reloadTip");
             Get<Button>("Locate").ToolTip = I18n.T("side.locateTip");
@@ -831,18 +860,6 @@ namespace Qiye
             Get<TextBlock>("ExportLabel").Text = I18n.T("home.export");
             UpdateHotkeyBadge();
             if (!resetStatus.IsEnabled) Get<TextBlock>("Status").Text = I18n.T("tips.home");
-        }
-
-        private void LanguageMenu()
-        {
-            var menu = Menu();
-            foreach (var opt in I18n.Supported)
-            {
-                string code = opt.Code;
-                var item = MenuItem(menu, opt.NativeName, delegate { Guard(delegate { SetLanguage(code); }); });
-                item.IsChecked = String.Equals(I18n.Current, code, StringComparison.OrdinalIgnoreCase);
-            }
-            Popup(Get<Button>("LangSwitch"), menu);
         }
 
         private void ToggleMax()
@@ -863,11 +880,13 @@ namespace Qiye
             Compact=compact;
             Show("FullTitle", !Compact);
             Show("TreeSwitch", !Compact);
+            Show("Compact", Compact);
+            Show("Pin", Compact);
             Show("Workspace", !Compact);
             Show("CompactHint", Compact);
             Show("Max", !Compact);
-            Get<Border>("TitleBand").Height = Compact ? 38 : 48;
-            WindowChrome.GetWindowChrome(Window).CaptionHeight=Compact ? 34 : 44;
+            Get<Border>("TitleBand").Height = Compact ? 38 : 42;
+            WindowChrome.GetWindowChrome(Window).CaptionHeight=Compact ? 34 : 38;
             Get<TextBlock>("CompactLabel").Text = Compact ? I18n.T("top.expand") : I18n.T("top.compact");
             SetPin();
             Layout();
@@ -921,7 +940,7 @@ namespace Qiye
             bool showHome = (Active == null || Active.IsBlank) && !Compact;
             Show("Home", showHome);
             Show("Navigation", browsing);
-            Show("Bar", browsing || Compact);
+            Show("Bar", (browsing && showFavBar) || Compact);
             Show("HostArea", browsing);
             Show("TabList", Pages.Count > 0);
             var home = Get<Button>("HomeTab");
@@ -948,6 +967,23 @@ namespace Qiye
                     MenuItem(sub,f.name,delegate { Guard(delegate { OpenExternal(f.path); }); });
                 if (sub.Items.Count > 0) Popup(Get<Button>("More"), sub);
             });
+            menu.Items.Add(new Separator());
+            var sideItem = MenuItem(menu, I18n.T("menu.showSidebar"), delegate { Guard(ToggleSidebar); });
+            sideItem.InputGestureText = "Ctrl+B";
+            sideItem.IsChecked = showSidebar;
+            var favBarItem = MenuItem(menu, I18n.T("menu.showFavBar"), delegate { Guard(ToggleFavBar); });
+            favBarItem.IsChecked = showFavBar;
+            var compactTabsItem = MenuItem(menu, I18n.T("menu.compactTabs"), delegate { Guard(ToggleCompactTabs); });
+            compactTabsItem.IsChecked = compactTabs;
+            var miniItem = MenuItem(menu, I18n.T("menu.compactMode"), delegate { Guard(ToggleCompact); });
+            miniItem.InputGestureText = "Ctrl+Shift+B";
+            miniItem.IsChecked = Compact;
+            var pinItem = MenuItem(menu, I18n.T("menu.pinWindow"), delegate {
+                if (Compact) miniPin = !miniPin;
+                else fullPin = !fullPin;
+                SetPin();
+            });
+            pinItem.IsChecked = Window.Topmost;
             var resumeItem = MenuItem(menu, I18n.T("menu.restoreSession"), delegate {
                 restoreSession = !restoreSession;
                 if (!restoreSession) sessionPendingRestore = false;

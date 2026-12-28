@@ -355,74 +355,184 @@ namespace Qiye
                 Select(dragTab);
             };
         }
+        private double ComputeTabWidth(out double activeTabWidth, out bool compactInactive, out bool dotModeInactive, out bool iconOnlyInactive)
+        {
+            double hostW = Get<DockPanel>("TabStripHost").ActualWidth;
+            if (hostW <= 0) hostW = Math.Max(420, Window.Width - 280);
+            double avail = Math.Max(140, hostW - 64); // reserve room for + button and TabList chevron
+            int n = Math.Max(1, Pages.Count);
+            double gap = 3;
+            double maxW = compactTabs ? 92 : 186;
+            double perTab = Math.Floor((avail - n * gap) / n);
+
+            if (perTab >= maxW)
+            {
+                activeTabWidth = compactTabs ? Math.Min(132, Math.Max(maxW, avail - (n - 1) * (maxW + gap) - gap)) : maxW;
+                if (activeTabWidth > 132 && compactTabs) activeTabWidth = 132;
+                if (!compactTabs) activeTabWidth = maxW;
+                compactInactive = compactTabs;
+                dotModeInactive = false;
+                iconOnlyInactive = false;
+                return maxW;
+            }
+            if (perTab >= 96 && !compactTabs)
+            {
+                activeTabWidth = perTab;
+                compactInactive = false;
+                dotModeInactive = false;
+                iconOnlyInactive = false;
+                return perTab;
+            }
+            // Chrome-style progressive shrinking: keep active tab wide & readable while shrinking inactive tabs!
+            bool hasActive = Active != null && Pages.Contains(Active);
+            if (hasActive && n > 1)
+            {
+                double desiredActive = Math.Min(148, Math.Max(perTab + 34, 122));
+                double rest = Math.Floor((avail - desiredActive - n * gap) / (n - 1));
+                if (rest < 40)
+                {
+                    desiredActive = Math.Min(122, Math.Max(perTab + 24, 108));
+                    rest = Math.Floor((avail - desiredActive - n * gap) / (n - 1));
+                }
+                if (rest >= 34)
+                {
+                    activeTabWidth = desiredActive;
+                    compactInactive = rest < 96;
+                    dotModeInactive = rest < 62 && rest >= 40;
+                    iconOnlyInactive = rest < 40;
+                    return rest;
+                }
+            }
+            double floorW = Math.Max(34, perTab);
+            activeTabWidth = Math.Max(floorW, Math.Min(116, avail));
+            compactInactive = floorW < 96;
+            dotModeInactive = floorW < 62 && floorW >= 40;
+            iconOnlyInactive = floorW < 40;
+            return floorW;
+        }
+
         private void RenderTabs()
         {
             tabs.Children.Clear();
-            foreach (var p in Pages)
+            if (Pages.Count == 0) return;
+            double activeW;
+            bool compactInactive, dotModeInactive, iconOnlyInactive;
+            double inactiveW = ComputeTabWidth(out activeW, out compactInactive, out dotModeInactive, out iconOnlyInactive);
+
+            for (int idx = 0; idx < Pages.Count; idx++)
             {
+                var p = Pages[idx];
                 bool active = p == Active;
+                bool nextActive = idx + 1 < Pages.Count && Pages[idx + 1] == Active;
+                double w = active ? activeW : inactiveW;
+                bool iconOnly = !active && iconOnlyInactive;
+                bool dotMode = !active && dotModeInactive;
+                bool hoverClose = !active && compactInactive;
+                string caption = Caption(p);
+                string tip = p.IsBlank ? I18n.T("top.newTab") : (caption + "\n" + p.Current);
+
                 var tab = new Border {
+                    Width = w,
                     Background = active ? PanelBg : Brushes.Transparent,
                     BorderBrush = active ? CardBorder : Brushes.Transparent,
                     BorderThickness = new Thickness(1),
-                    Margin = new Thickness(4,0,0,0),
-                    CornerRadius = new CornerRadius(10),
-                    Height = 34,
-                    VerticalAlignment = VerticalAlignment.Center
+                    Margin = new Thickness(3,0,0,0),
+                    CornerRadius = new CornerRadius(9),
+                    Height = 32,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = tip
                 };
                 if (active)
                 {
                     tab.Effect = new DropShadowEffect {
                         Color = (Color)ColorConverter.ConvertFromString("#1E3A5F"),
-                        BlurRadius = 10, ShadowDepth = 1, Direction = 270, Opacity = darkTheme ? 0.25 : 0.08
+                        BlurRadius = 9, ShadowDepth = 1, Direction = 270, Opacity = darkTheme ? 0.25 : 0.08
                     };
                 }
                 var grid = new Grid();
-                var row = new StackPanel { Orientation=Orientation.Horizontal };
+                var dock = new DockPanel { LastChildFill = true };
 
-                var contentRow = new StackPanel { Orientation=Orientation.Horizontal, VerticalAlignment=VerticalAlignment.Center };
+                var close = Make("Glyph", "\uE711", delegate { ClosePage(p); }, I18n.T("menu.closeTabTip"));
+                close.FontSize = 9;
+                close.Width = 20;
+                close.Height = 20;
+                close.Margin = new Thickness(0,0,4,0);
+                close.Opacity = active ? 0.78 : 0.55;
+                if (hoverClose) close.Visibility = Visibility.Collapsed;
+                DockPanel.SetDock(close, Dock.Right);
+                dock.Children.Add(close);
+
+                var contentRow = new DockPanel { LastChildFill = true, VerticalAlignment = VerticalAlignment.Center };
+                FrameworkElement glyphEl;
                 if (p.IsBlank)
                 {
-                    contentRow.Children.Add(new TextBlock {
-                        FontFamily = IconFont, Text = "\uE734", FontSize = 12,
-                        Foreground = active ? Teal : Muted, VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(0,0,6,0)
-                    });
+                    glyphEl = new TextBlock {
+                        FontFamily = IconFont, Text = "\uE734", FontSize = dotMode ? 10 : 11.5,
+                        Foreground = active ? Teal : Muted, VerticalAlignment = VerticalAlignment.Center
+                    };
                 }
                 else
                 {
                     var t = CardTones[ToneIndex(p.Current)];
                     int off = darkTheme ? 3 : 0;
-                    var glyph = FolderVector(13.5, ColorOf(t[off + 1]), ColorOf(t[off + 2]));
-                    if (glyph is FrameworkElement) ((FrameworkElement)glyph).Margin = new Thickness(0,0,6,0);
-                    contentRow.Children.Add(glyph);
+                    if (dotMode)
+                    {
+                        glyphEl = new Border {
+                            Width = 6.5, Height = 6.5, CornerRadius = new CornerRadius(3.5),
+                            Background = ColorOf(t[off + 1]), VerticalAlignment = VerticalAlignment.Center
+                        };
+                    }
+                    else
+                    {
+                        glyphEl = (FrameworkElement)FolderVector(13, ColorOf(t[off + 1]), ColorOf(t[off + 2]));
+                    }
                 }
-                var name = Label(Caption(p), 12.5, active ? Ink : InkSoft);
-                name.MaxWidth = 136;
-                name.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-                contentRow.Children.Add(name);
+                glyphEl.Margin = iconOnly ? new Thickness(0) : (dotMode ? new Thickness(0,0,4,0) : (hoverClose ? new Thickness(0,0,4,0) : new Thickness(0,0,6,0)));
+                if (!iconOnly) DockPanel.SetDock(glyphEl, Dock.Left);
+                contentRow.Children.Add(glyphEl);
 
-                var select = Make("Quiet", contentRow, delegate { if (p != Active) Select(p); }, p.IsBlank ? I18n.T("top.newTab") : p.Current);
-                select.Height = 32;
-                select.Padding = new Thickness(9,2,6,2);
-                row.Children.Add(select);
+                if (!iconOnly)
+                {
+                    var name = Label(caption, dotMode ? 11.5 : 12, active ? Ink : InkSoft);
+                    name.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+                    contentRow.Children.Add(name);
+                }
 
-                var close = Make("Glyph", "\uE711", delegate { ClosePage(p); }, I18n.T("menu.closeTabTip"));
-                close.FontSize = 9.5;
-                close.Width = 22;
-                close.Height = 22;
-                close.Margin = new Thickness(0,0,4,0);
-                close.Opacity = active ? 0.78 : 0.45;
-                row.Children.Add(close);
+                var select = Make("TabHit", contentRow, delegate { if (p != Active) Select(p); }, tip);
+                select.Height = 30;
+                select.HorizontalContentAlignment = iconOnly ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+                select.Padding = iconOnly ? new Thickness(2,0,2,0) : (dotMode ? new Thickness(5,0,3,0) : (hoverClose ? new Thickness(6,0,3,0) : new Thickness(8,0,4,0)));
+                dock.Children.Add(select);
 
-                grid.Children.Add(row);
+                if (!active)
+                {
+                    tab.MouseEnter += delegate {
+                        tab.Background = (Brush)Window.Resources["HoverBg"];
+                        if (hoverClose && !iconOnly && !dotMode) close.Visibility = Visibility.Visible;
+                    };
+                    tab.MouseLeave += delegate {
+                        tab.Background = Brushes.Transparent;
+                        if (hoverClose && !iconOnly && !dotMode) close.Visibility = Visibility.Collapsed;
+                    };
+                }
+
+                grid.Children.Add(dock);
                 if (active)
                 {
                     grid.Children.Add(new Border {
                         Height = 2.5, CornerRadius = new CornerRadius(1.5),
-                        Margin = new Thickness(12,0,12,0),
+                        Margin = new Thickness(10,0,10,0),
                         VerticalAlignment = VerticalAlignment.Bottom,
                         Background = (Brush)Window.Resources["BrandGrad"],
+                        IsHitTestVisible = false
+                    });
+                }
+                else if (idx + 1 < Pages.Count && !nextActive)
+                {
+                    grid.Children.Add(new Border {
+                        Width = 1, Height = 14, HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,-2,0),
+                        Background = (Brush)Window.Resources["Hairline"],
                         IsHitTestVisible = false
                     });
                 }

@@ -113,7 +113,7 @@ namespace Qiye
             Expect(lib.Items.Count==0,"empty initial profile");
             Expect(I18n.Current=="en" && desk.Window.Title=="SuperEx · Super Explorer" &&
                    desk.Get<TextBlock>("HomeTitle").Text=="My Favorites" &&
-                   desk.Get<TextBlock>("TreeSwitchLabel").Text=="Folders","default English SuperEx UI");
+                   desk.Get<Button>("TreeSwitch").ToolTip.ToString().IndexOf("folder tree",StringComparison.OrdinalIgnoreCase)>=0,"default English SuperEx UI");
             desk.SetLanguage("zh-CN");
             Expect(I18n.Current=="zh-CN" && desk.Window.Title=="栖页 · 文件夹收藏" &&
                    desk.Get<TextBlock>("HomeTitle").Text=="我的收藏" &&
@@ -246,6 +246,30 @@ namespace Qiye
             Expect(desk.Pages.Count==2 && desk.Active.IsBlank && desk.Get<Grid>("Home").IsVisible,"new tab opens blank command home");
             desk.Open(b);
             await Until(()=>desk.Pages.Count==2 && !desk.Active.IsBlank && desk.Active.Current==b && desk.Active.Ready,"open folder fills blank new tab in place");
+            Expect(desk.Get<Border>("Bar").Visibility==Visibility.Collapsed,"favorites bar hidden by default to maximize space");
+            desk.ToggleFavBar();
+            Expect(desk.Get<Border>("Bar").Visibility==Visibility.Visible && File.ReadAllText(Path.Combine(lib.Profile,"favbar.txt")).Trim()=="visible","show favorites bar persists");
+            desk.ToggleFavBar();
+            Expect(desk.Get<Border>("Bar").Visibility==Visibility.Collapsed && File.ReadAllText(Path.Combine(lib.Profile,"favbar.txt")).Trim()=="hidden","hide favorites bar persists");
+            desk.ToggleCompactTabs();
+            Expect(File.ReadAllText(Path.Combine(lib.Profile,"tabmode.txt")).Trim()=="compact","compact tabs mode persists");
+            var compactWidths=desk.Get<StackPanel>("Tabs").Children.OfType<Border>().Select(tb=>tb.Width).ToList();
+            Expect(compactWidths.Count==2 && compactWidths[0]<=96,"compact tabs mode shrinks inactive tabs");
+            desk.ToggleCompactTabs();
+            var manyTabs=new System.Collections.Generic.List<ShellPane>();
+            for (int ti=0; ti<14; ti++)
+            {
+                var td=Directory.CreateDirectory(Path.Combine(sample,"ManyTab-"+ti)).FullName;
+                desk.Open(td);
+                manyTabs.Add(desk.Active);
+            }
+            desk.Window.UpdateLayout();
+            var tabBorders=desk.Get<StackPanel>("Tabs").Children.OfType<Border>().ToList();
+            Expect(tabBorders.Count==16 && tabBorders.All(tb=>tb.Width<=152 && tb.Width>=34),"adaptive shrinking 16 tabs fit cleanly");
+            Expect(tabBorders[tabBorders.Count-1].Width>=108 && tabBorders[tabBorders.Count-1].Width>tabBorders[0].Width,"active tab preserves full readable width");
+            foreach (var mt in manyTabs) desk.ClosePage(mt);
+            desk.Select(desk.Pages[1]);
+            await Until(()=>desk.Active!=null && desk.Active.Current==b && desk.Active.Ready,"restore to tab b after many-tab check");
             var crumbBtns=desk.Get<StackPanel>("BreadcrumbBar").Children.OfType<Button>().ToList();
             Expect(crumbBtns.Count>=2,"breadcrumb has ancestor button");
             crumbBtns[crumbBtns.Count-2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

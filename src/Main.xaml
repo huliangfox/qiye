@@ -330,6 +330,24 @@
    </Setter>
   </Style>
 
+  <Style TargetType="Button" x:Key="TabHit">
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+      </Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
   <Style TargetType="Button" x:Key="Primary" BasedOn="{StaticResource Quiet}">
    <Setter Property="Background" Value="{DynamicResource BrandGrad}"/>
    <Setter Property="Foreground" Value="White"/>
@@ -476,49 +494,39 @@
    <RowDefinition Height="*"/>
   </Grid.RowDefinitions>
 
-  <!-- Title Bar & Floating Pill Tab Strip -->
-  <Border Background="Transparent" Name="TitleBand" Padding="10,0,6,0" Height="48">
+  <!-- Ultra-Clean Chrome-Style Title Bar & Adaptive Tab Strip -->
+  <Border Background="Transparent" Name="TitleBand" Padding="10,0,6,0" Height="42">
    <DockPanel LastChildFill="True">
     <Image Width="20" Height="20" Name="Logo" DockPanel.Dock="Left" Margin="0,0,8,0" AutomationProperties.Name="SuperEx"/>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-     <Button Name="TreeSwitch" Style="{StaticResource Quiet}" Height="32" Margin="0,0,3,0" ToolTip="Show or hide folder tree  Ctrl+B">
+     <Button Style="{StaticResource Quiet}" Name="Compact" Height="30" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="Toggle mini bar  Ctrl+Shift+B">
       <StackPanel Orientation="Horizontal">
-       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8F1;" FontSize="14.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-       <TextBlock Name="TreeSwitchLabel" Text="Folders" FontSize="12.5" VerticalAlignment="Center"/>
+       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A9;" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,5,0"/>
+       <TextBlock Name="CompactLabel" Text="Expand" FontSize="12" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
-     <Button Style="{StaticResource Quiet}" Name="Compact" Height="32" Margin="0,0,2,0" ToolTip="Toggle mini bar  Ctrl+Shift+B">
-      <StackPanel Orientation="Horizontal">
-       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A9;" FontSize="14.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-       <TextBlock Name="CompactLabel" Text="Mini bar" FontSize="12.5" VerticalAlignment="Center"/>
-      </StackPanel>
-     </Button>
-     <Button Name="Pin" Style="{StaticResource Glyph}" Content="&#xE718;" ToolTip="Pin window on top"/>
-     <Button Name="ThemeSwitch" Style="{StaticResource Glyph}" Content="&#xE708;" ToolTip="Switch Light / Dark theme"/>
-     <Button Name="LangSwitch" Style="{StaticResource Glyph}" Content="&#xE774;" ToolTip="Language / 语言"/>
-     <Button Name="More" Style="{StaticResource Glyph}" Content="&#xE712;" ToolTip="Import, export &amp; settings"/>
-     <Border Width="1" Background="{DynamicResource PanelBorder}" Height="16" Margin="6,0,5,0"/>
-     <Button Name="Min" Style="{StaticResource Glyph}" Width="36" Content="&#xE921;" FontSize="10.5" ToolTip="Minimize"/>
-     <Button Name="Max" Style="{StaticResource Glyph}" Width="36" Content="&#xE922;" FontSize="10.5" ToolTip="Maximize"/>
-     <Button Name="Exit" Style="{StaticResource CloseBtn}" Width="36" Content="&#xE8BB;" FontSize="11.5" ToolTip="Close"/>
+     <Button Name="Pin" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13.5" Content="&#xE718;" Visibility="Collapsed" ToolTip="Pin window on top"/>
+     <Button Name="TreeSwitch" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="14" Content="&#xE8F1;" Margin="0,0,2,0" ToolTip="Show or hide folder tree  Ctrl+B"/>
+     <Button Name="More" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="14" Content="&#xE712;" ToolTip="Settings &amp; tools"/>
+     <Border Width="1" Background="{DynamicResource PanelBorder}" Height="15" Margin="5,0,4,0"/>
+     <Button Name="Min" Style="{StaticResource Glyph}" Width="34" Height="30" Content="&#xE921;" FontSize="10" ToolTip="Minimize"/>
+     <Button Name="Max" Style="{StaticResource Glyph}" Width="34" Height="30" Content="&#xE922;" FontSize="10" ToolTip="Maximize"/>
+     <Button Name="Exit" Style="{StaticResource CloseBtn}" Width="34" Height="30" Content="&#xE8BB;" FontSize="11" ToolTip="Close"/>
     </StackPanel>
-    <Grid Margin="0,0,28,0">
+    <Grid Margin="0,0,18,0">
      <Grid Name="FullTitle">
       <Grid.ColumnDefinitions>
        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
       <Grid Name="HomeTabFrame" VerticalAlignment="Center">
-       <Button Name="HomeTab" Style="{StaticResource Quiet}" VerticalAlignment="Center" Height="34" Padding="10,0" ToolTip="My Favorites  Ctrl+T">
-        <StackPanel Orientation="Horizontal">
-         <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE80F;" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
-         <TextBlock Name="HomeTabLabel" Text="Favorites" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
-        </StackPanel>
+       <Button Name="HomeTab" Style="{StaticResource Quiet}" VerticalAlignment="Center" Width="32" Height="32" Padding="0" ToolTip="My Favorites  Ctrl+T">
+        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE80F;" FontSize="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
        </Button>
-       <Border Name="HomeTabGlow" Height="2.5" CornerRadius="1.5" Margin="11,0,11,0" VerticalAlignment="Bottom"
+       <Border Name="HomeTabGlow" Height="2.5" CornerRadius="1.5" Margin="7,0,7,0" VerticalAlignment="Bottom"
                Background="{DynamicResource BrandGrad}" IsHitTestVisible="False"/>
       </Grid>
-      <DockPanel Grid.Column="1" VerticalAlignment="Center">
-       <Button Name="TabList" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Visibility="Collapsed" Content="&#xE70D;" Width="28" Height="30" FontSize="11" ToolTip="Switch tabs"/>
+      <DockPanel Name="TabStripHost" Grid.Column="1" VerticalAlignment="Center" Margin="2,0,0,0">
+       <Button Name="TabList" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Visibility="Collapsed" Content="&#xE70D;" Width="26" Height="28" FontSize="10.5" Margin="2,0,0,0" ToolTip="Switch tabs"/>
        <Grid HorizontalAlignment="Left" VerticalAlignment="Center">
         <Grid.ColumnDefinitions>
          <ColumnDefinition Width="*"/>
@@ -527,7 +535,7 @@
         <ScrollViewer Name="TabScroll" Grid.Column="0" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden" PanningMode="HorizontalOnly">
          <StackPanel Name="Tabs" Orientation="Horizontal"/>
         </ScrollViewer>
-        <Button Name="NewTab" Grid.Column="1" Style="{StaticResource Glyph}" Content="&#xE710;" Width="30" Height="30" FontSize="12" Margin="5,0,2,0" ToolTip="New tab  Ctrl+E"/>
+        <Button Name="NewTab" Grid.Column="1" Style="{StaticResource Glyph}" Content="&#xE710;" Width="28" Height="28" FontSize="11.5" Margin="4,0,0,0" ToolTip="New tab  Win+E / Ctrl+T"/>
        </Grid>
       </DockPanel>
      </Grid>
@@ -536,48 +544,43 @@
    </DockPanel>
   </Border>
 
-  <!-- Floating Navigation & Breadcrumb Pill Toolbar -->
-  <Border Grid.Row="1" Name="Navigation" Visibility="Collapsed" Margin="10,0,10,6"
+  <!-- Sleek Floating Navigation & Breadcrumb Pill Toolbar -->
+  <Border Grid.Row="1" Name="Navigation" Visibility="Collapsed" Margin="10,0,10,5"
           Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}"
-          BorderThickness="1" CornerRadius="13" Padding="8,6">
+          BorderThickness="1" CornerRadius="12" Padding="6,4">
    <DockPanel>
-    <Border Background="{DynamicResource SubtleBg}" CornerRadius="10" Padding="2" Margin="0,0,8,0" DockPanel.Dock="Left">
+    <Border Background="{DynamicResource SubtleBg}" CornerRadius="9" Padding="2" Margin="0,0,7,0" DockPanel.Dock="Left">
      <StackPanel Orientation="Horizontal">
-      <Button Name="Back" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE72B;" ToolTip="Back  Alt+← / Backspace / Side button"/>
-      <Button Name="Forward" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE72A;" ToolTip="Forward  Alt+→ / Side button"/>
-      <Button Name="Up" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE74A;" ToolTip="Up one level  Alt+↑"/>
-      <Button Name="Refresh" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE72C;" ToolTip="Refresh  F5"/>
+      <Button Name="Back" Style="{StaticResource Glyph}" Width="28" Height="28" FontSize="12.5" Content="&#xE72B;" ToolTip="Back  Alt+← / Backspace / Side button"/>
+      <Button Name="Forward" Style="{StaticResource Glyph}" Width="28" Height="28" FontSize="12.5" Content="&#xE72A;" ToolTip="Forward  Alt+→ / Side button"/>
+      <Button Name="Up" Style="{StaticResource Glyph}" Width="28" Height="28" FontSize="12.5" Content="&#xE74A;" ToolTip="Up one level  Alt+↑"/>
+      <Button Name="Refresh" Style="{StaticResource Glyph}" Width="28" Height="28" FontSize="12.5" Content="&#xE72C;" ToolTip="Refresh  F5"/>
      </StackPanel>
     </Border>
-    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,0,0,0">
-     <Button Name="Star" Style="{StaticResource Glyph}" Width="32" Height="32" Content="&#xE734;" ToolTip="Bookmark current folder  Ctrl+D"/>
-     <Button Name="TermBtn" Style="{StaticResource Glyph}" Width="32" Height="32" Margin="2,0,0,0" Content="&#xE756;" FontSize="13.5" ToolTip="Open terminal here"/>
-     <Button Name="External" Style="{StaticResource Quiet}" Height="32" Margin="4,0,0,0" Padding="10,0" Background="{DynamicResource SubtleBg}" ToolTip="Open in Windows File Explorer  Ctrl+Shift+E">
-      <StackPanel Orientation="Horizontal">
-       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A7;" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-       <TextBlock Name="ExternalLabel" Text="Explorer" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center"/>
-      </StackPanel>
-     </Button>
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="7,0,0,0">
+     <Button Name="Star" Style="{StaticResource Glyph}" Width="30" Height="30" Content="&#xE734;" ToolTip="Bookmark current folder  Ctrl+D"/>
+     <Button Name="TermBtn" Style="{StaticResource Glyph}" Width="30" Height="30" Margin="2,0,0,0" Content="&#xE756;" FontSize="13" ToolTip="Open terminal here"/>
+     <Button Name="External" Style="{StaticResource Glyph}" Width="30" Height="30" Margin="2,0,0,0" Content="&#xE8A7;" FontSize="13" ToolTip="Open in Windows File Explorer  Ctrl+Shift+E"/>
     </StackPanel>
     <!-- Capsule Address Bar with Interactive Breadcrumbs -->
     <Border Name="AddressCapsule" Background="{DynamicResource SubtleBg}" BorderBrush="Transparent" BorderThickness="1.5"
-            CornerRadius="17" Padding="11,0" Height="34" Cursor="IBeam">
+            CornerRadius="15" Padding="10,0" Height="31" Cursor="IBeam">
      <Grid>
       <DockPanel Name="BreadcrumbHost" LastChildFill="True" VerticalAlignment="Center">
        <StackPanel Name="BreadcrumbBar" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center"/>
        <Border Name="BreadcrumbSpacer" Background="Transparent" Cursor="IBeam"/>
       </DockPanel>
-      <TextBox Name="Address" Height="32" FontSize="13" Visibility="Collapsed" ToolTip="Enter folder path and press Enter  Ctrl+L"/>
+      <TextBox Name="Address" Height="29" FontSize="12.5" Visibility="Collapsed" ToolTip="Enter folder path and press Enter  Ctrl+L"/>
      </Grid>
     </Border>
    </DockPanel>
   </Border>
 
-  <!-- Favorites Pill Strip (Browsing & Compact Mode) -->
-  <Border Name="Bar" Grid.Row="2" Margin="10,0,10,6" Background="{DynamicResource PanelBg}"
-          BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="12"
-          Visibility="Collapsed" Padding="8,6,8,1">
-   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="132" Name="StripScroll">
+  <!-- Favorites Pill Strip (Toggleable in Settings; always shown in Compact Mode) -->
+  <Border Name="Bar" Grid.Row="2" Margin="10,0,10,5" Background="{DynamicResource PanelBg}"
+          BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="11"
+          Visibility="Collapsed" Padding="7,5,7,0">
+   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="126" Name="StripScroll">
     <WrapPanel Name="Strip"/>
    </ScrollViewer>
   </Border>
