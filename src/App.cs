@@ -20,7 +20,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("SuperEx · Super Explorer")]
-[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.4.2.0")]
 [assembly: AssemblyProduct("SuperEx")]
 [assembly: ComVisible(false)]
 

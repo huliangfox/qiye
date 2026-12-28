@@ -14,6 +14,52 @@ namespace Qiye
     {
         [DllImport("ole32.dll")] private static extern int OleInitialize(IntPtr reserved);
         [DllImport("ole32.dll")] private static extern void OleUninitialize();
+        [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+        private delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int n);
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+        [ComImport, Guid("cde725b0-ccc9-4519-917e-325d72fab4ce"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IFolderViewSmoke
+        {
+            int GetCurrentViewMode(out uint mode);
+            int SetCurrentViewMode(uint mode);
+            int GetFolder(ref Guid riid, out IntPtr ppv);
+            int Item(int index, out IntPtr ppidl);
+            int ItemCount(uint flags, out int count);
+        }
+        private static int ClickFirstFileAndCountSelected(ShellPane pane)
+        {
+            IntPtr dui = IntPtr.Zero;
+            EnumChildWindows(pane.Handle, delegate(IntPtr h, IntPtr l) {
+                var sb = new System.Text.StringBuilder(64);
+                GetClassName(h, sb, sb.Capacity);
+                if (sb.ToString() == "DirectUIHWND" && IsWindowVisible(h)) { dui = h; return false; }
+                return true;
+            }, IntPtr.Zero);
+            if (dui == IntPtr.Zero) return -1;
+            var bf = typeof(ShellPane).GetField("browser", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var eb = (IExplorerBrowser)bf.GetValue(pane);
+            Guid iid = typeof(IShellView).GUID;
+            IShellView sv;
+            eb.GetCurrentView(ref iid, out sv);
+            try
+            {
+                var fv = (IFolderViewSmoke)sv;
+                for (int y = 40; y <= 140; y += 16)
+                {
+                    IntPtr lp = new IntPtr((y << 16) | 120);
+                    SendMessage(dui, 0x0200, IntPtr.Zero, lp);
+                    SendMessage(dui, 0x0201, new IntPtr(1), lp);
+                    SendMessage(dui, 0x0202, IntPtr.Zero, lp);
+                    int sel = 0;
+                    fv.ItemCount(1, out sel);
+                    if (sel > 0) return sel;
+                }
+                return 0;
+            }
+            finally { Marshal.ReleaseComObject(sv); }
+        }
         private static Desk desk;
         private static string sample;
         private static int result=1;
@@ -189,10 +235,13 @@ namespace Qiye
             firstCard.RaiseEvent(mid);
             await Until(()=>desk.Pages.Count==1 && desk.Active!=null && desk.Active.Ready,"middle click favorite opens tab");
             Expect(desk.Get<StackPanel>("BreadcrumbBar").Children.Count>0,"breadcrumb segments rendered");
+            Expect(ClickFirstFileAndCountSelected(desk.Active)>=1,"click selects file in light Explorer view");
             desk.SetTheme(true);
             await Until(()=>desk.Active!=null && desk.Active.Ready,"native Explorer recreates cleanly in dark mode");
+            Expect(ClickFirstFileAndCountSelected(desk.Active)>=1,"click selects file in dark Explorer view");
             desk.SetTheme(false);
             await Until(()=>desk.Active!=null && desk.Active.Ready,"native Explorer recreates cleanly back in light mode");
+            Expect(ClickFirstFileAndCountSelected(desk.Active)>=1,"click selects file after returning to light mode");
             desk.OpenNewTab();
             Expect(desk.Pages.Count==2 && desk.Active.IsBlank && desk.Get<Grid>("Home").IsVisible,"new tab opens blank command home");
             desk.Open(b);

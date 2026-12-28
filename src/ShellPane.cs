@@ -135,25 +135,29 @@ namespace Qiye
             if (hwnd == IntPtr.Zero) return;
             try
             {
+                bool frameChanged = false;
                 long st = GetWindowLongPtr(hwnd, -16).ToInt64();
                 long cleanSt = st & ~(0x00800000L | 0x00400000L); // Strip WS_BORDER | WS_DLGFRAME
-                if (cleanSt != st) SetWindowLongPtr(hwnd, -16, new IntPtr(cleanSt));
+                if (cleanSt != st) { SetWindowLongPtr(hwnd, -16, new IntPtr(cleanSt)); frameChanged = true; }
 
                 long ex = GetWindowLongPtr(hwnd, -20).ToInt64();
                 long cleanEx = ex & ~(0x00000200L | 0x00020000L | 0x00000100L); // Strip WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_WINDOWEDGE
-                if (cleanEx != ex) SetWindowLongPtr(hwnd, -20, new IntPtr(cleanEx));
+                if (cleanEx != ex) { SetWindowLongPtr(hwnd, -20, new IntPtr(cleanEx)); frameChanged = true; }
 
-                var sb = new StringBuilder(64);
-                GetClassName(hwnd, sb, sb.Capacity);
-                string cls = sb.ToString();
                 AllowDarkModeForWindow(hwnd, dark);
-                if (cls == "DirectUIHWND" || cls == "SysListView32" || cls == "SysHeader32" || cls == "ItemsView")
-                    SetWindowTheme(hwnd, dark ? "DarkMode_ItemsView" : "ItemsView", null);
-                else
-                    SetWindowTheme(hwnd, dark ? "DarkMode_Explorer" : "Explorer", null);
+                if (dark)
+                {
+                    var sb = new StringBuilder(64);
+                    GetClassName(hwnd, sb, sb.Capacity);
+                    string cls = sb.ToString();
+                    if (cls == "DirectUIHWND" || cls == "SysListView32" || cls == "SysHeader32" || cls == "ItemsView")
+                        SetWindowTheme(hwnd, "DarkMode_ItemsView", null);
+                    else if (cls == "ScrollBar")
+                        SetWindowTheme(hwnd, "DarkMode_Explorer", null);
+                }
 
-                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0027); // NOMOVE|NOSIZE|NOZORDER|FRAMECHANGED
-                SendMessage(hwnd, 0x031A, IntPtr.Zero, IntPtr.Zero); // WM_THEMECHANGED
+                if (frameChanged)
+                    SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0027); // NOMOVE|NOSIZE|NOZORDER|FRAMECHANGED
             }
             catch { }
         }
@@ -268,7 +272,7 @@ namespace Qiye
             backDepth = 0;
             forwardDepth = 0;
             pending = Navigation.Visit;
-            Start();
+            if (Visibility == Visibility.Visible) Start();
         }
 
         private void ReleaseBrowser()
@@ -391,13 +395,17 @@ namespace Qiye
 
         protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wp, IntPtr lp, ref bool handled)
         {
-            if (msg == 5 && initialized)
+            if (msg == 5)
             {
                 RectNative rect;
                 if (GetClientRect(hwnd, out rect) && rect.Right > 0 && rect.Bottom > 0)
                 {
-                    try { browser.SetRect(IntPtr.Zero, rect); }
-                    catch (COMException) { }
+                    if (browser == null && !IsBlank) Start();
+                    else if (initialized)
+                    {
+                        try { browser.SetRect(IntPtr.Zero, rect); }
+                        catch (COMException) { }
+                    }
                 }
             }
             return base.WndProc(hwnd, msg, wp, lp, ref handled);

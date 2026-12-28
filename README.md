@@ -1,4 +1,4 @@
-# SuperEx (栖页 · Qiye) 1.4.1 — Aurora Edition
+# SuperEx (栖页 · Qiye) 1.4.2 — Aurora Edition
 
 Ultra-clean, Windows 11 native tabbed folder explorer — **Super Explorer (SuperEx)**. Built with native Windows 11 rounded corners, floating bento panels, **Aurora Pearl (Light)** & **Obsidian Aurora (Dark)** themes (including true native borderless dark-mode Explorer view), interactive breadcrumb address pill, multi-language live switching, and a global **`Win+E`** summon hotkey.
 
@@ -39,7 +39,7 @@ All user preferences (`favorites.json`, `.bak`, `sidebar.txt`, `window.txt`, `se
 
 ---
 
-## 中文说明（栖页 · SuperEx 1.4.1 极光版）
+## 中文说明（栖页 · SuperEx 1.4.2 极光版）
 
 Windows 11 x64 原生多标签文件夹浏览器，单文件免安装、零广告、原生无边框 Windows 文件视图（支持原生深色模式适配）：
 
