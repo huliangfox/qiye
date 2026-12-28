@@ -168,7 +168,7 @@ namespace Qiye
                 sink.Failed = delegate {
                     Dispatcher.BeginInvoke(new Action(delegate {
                         pending=Navigation.Visit;
-                        if (parent != IntPtr.Zero && Fault != null) Fault("该文件夹当前无法访问。");
+                        if (parent != IntPtr.Zero && Fault != null) Fault(I18n.T("err.folderInaccessible"));
                     }));
                 };
                 browser.Advise(sink, out cookie);

@@ -18,9 +18,9 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("栖页 · 文件夹收藏")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyProduct("栖页")]
+[assembly: AssemblyTitle("SuperEx · Super Explorer")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyProduct("SuperEx")]
 [assembly: ComVisible(false)]
 
 namespace Qiye
@@ -66,7 +66,7 @@ namespace Qiye
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("启动时遇到问题，请检查收藏文件和程序目录。\n\n" + ex.GetBaseException().Message, "栖页");
+                    MessageBox.Show(I18n.F("app.startError", ex.GetBaseException().Message), I18n.T("app.shortName"));
                 }
                 finally { if (result >= 0) OleUninitialize(); }
             }
@@ -93,10 +93,9 @@ namespace Qiye
         private readonly WrapPanel cards, strip;
         private readonly Grid host;
         private readonly DispatcherTimer resetStatus = new DispatcherTimer { Interval=TimeSpan.FromSeconds(4) };
-        private const string Tips = "单击打开标签页，右键管理收藏，拖动卡片调整顺序";
         private static readonly Brush Ink = ColorOf("#20353B"), Muted = ColorOf("#667C84");
         private static readonly Brush Teal = ColorOf("#08776E"), Pale = ColorOf("#D6EEE9");
-        private static readonly FontFamily UiFont = new FontFamily("Microsoft YaHei UI");
+        private static readonly FontFamily UiFont = new FontFamily("Segoe UI, Microsoft YaHei UI, Yu Gothic UI");
 
         static Brush ColorOf(string value)
         {
@@ -129,7 +128,7 @@ namespace Qiye
         void Guard(Action action)
         {
             try { action(); }
-            catch (Exception ex) { MessageBox.Show(Window, ex.GetBaseException().Message, "栖页", MessageBoxButton.OK, MessageBoxImage.Information); }
+            catch (Exception ex) { MessageBox.Show(Window, ex.GetBaseException().Message, I18n.T("app.shortName"), MessageBoxButton.OK, MessageBoxImage.Information); }
         }
         void Status(string text)
         {
@@ -141,11 +140,11 @@ namespace Qiye
         {
             for (int i = 0; i < 3; i++)
             {
-                try { Clipboard.SetDataObject(path, true); Status("已复制路径"); return; }
+                try { Clipboard.SetDataObject(path, true); Status(I18n.T("status.copiedPath")); return; }
                 catch (COMException) { Thread.Sleep(40); }
             }
             Clipboard.SetText(path);
-            Status("已复制路径");
+            Status(I18n.T("status.copiedPath"));
         }
         Button Make(string style, object content, Action action, string tip)
         {
@@ -196,7 +195,7 @@ namespace Qiye
                 CaptionHeight=43, GlassFrameThickness=new Thickness(0), UseAeroCaptionButtons=false,
                 ResizeBorderThickness=new Thickness(5), CornerRadius=new CornerRadius(0) });
             // Leave the gaps and the unused part of the tab strip as a native title bar.
-            foreach (var name in new[] {"HomeTab","TabList","TreeSwitch","Compact","Pin","More","Min","Max","Exit"})
+            foreach (var name in new[] {"HomeTab","TabList","TreeSwitch","Compact","Pin","LangSwitch","More","Min","Max","Exit"})
                 WindowChrome.SetIsHitTestVisibleInChrome(Get<Button>(name),true);
             var area = SystemParameters.WorkArea;
             Window.Width = Math.Min(Window.Width, area.Width - 30);
@@ -207,7 +206,7 @@ namespace Qiye
                 bool max = Window.WindowState == WindowState.Maximized;
                 Get<Grid>("Surface").Margin = max ? new Thickness(7) : new Thickness(0);
                 Get<Button>("Max").Content = max ? "\uE923" : "\uE922";
-                Get<Button>("Max").ToolTip = max ? "还原" : "最大化";
+                Get<Button>("Max").ToolTip = max ? I18n.T("top.restoreTip") : I18n.T("top.maxTip");
                 if (max && Compact)
                 {
                     maximizedFromStrip=true;
@@ -228,6 +227,7 @@ namespace Qiye
                 SetPin();
             });
             Click("Compact", ToggleCompact);
+            Click("LangSwitch", LanguageMenu);
             Click("More", Options);
             Click("HomeTab", delegate { Select(null); });
             Click("TabList", TabList);
@@ -240,8 +240,8 @@ namespace Qiye
             Click("Clear", delegate { search.Clear(); search.Focus(); });
             Click("Add", delegate { Edit(null,null); });
             Click("Export", Export);
-            Get<TextBlock>("Status").Text = Tips;
-            resetStatus.Tick += delegate { Get<TextBlock>("Status").Text = Tips; resetStatus.Stop(); };
+            Get<TextBlock>("Status").Text = I18n.T("tips.home");
+            resetStatus.Tick += delegate { Get<TextBlock>("Status").Text = I18n.T("tips.home"); resetStatus.Stop(); };
             search.TextChanged += delegate {
                 Show("Clear", search.Text.Length > 0);
                 Show("Shortcut", search.Text.Length == 0);
@@ -308,8 +308,8 @@ namespace Qiye
                             enterCompact = true;
                         }
                     }
-                    catch (IOException) { Status("未能读取上次视图，已打开收藏夹。"); }
-                    catch (UnauthorizedAccessException) { Status("未能读取上次视图，已打开收藏夹。"); }
+                    catch (IOException) { Status(I18n.T("status.loadViewFailed")); }
+                    catch (UnauthorizedAccessException) { Status(I18n.T("status.loadViewFailed")); }
                 }
                 if (enterCompact)
                 {
@@ -339,10 +339,70 @@ namespace Qiye
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             };
+            ApplyStaticText();
             SetupSidebar();
             RenderFavorites();
             Select(null);
             if (Library.Notice != null) Status(Library.Notice);
+        }
+
+        internal void SetLanguage(string code)
+        {
+            I18n.Save(code, Library.Profile);
+            ApplyStaticText();
+            SetPin();
+            DisplaySidebar();
+            if (computer != null) ReloadFolders();
+            RenderFavorites();
+            UpdateAddress();
+            Status(I18n.T("status.langSwitched"));
+        }
+
+        private void ApplyStaticText()
+        {
+            System.Windows.Automation.AutomationProperties.SetName(Get<Image>("Logo"), I18n.T("app.shortName"));
+            Get<TextBlock>("TreeSwitchLabel").Text = I18n.T("top.tree");
+            Get<Button>("Compact").ToolTip = I18n.T("top.compactTip");
+            Get<TextBlock>("CompactLabel").Text = Compact ? I18n.T("top.expand") : I18n.T("top.compact");
+            Get<Button>("LangSwitch").ToolTip = I18n.T("top.langTip");
+            Get<Button>("More").ToolTip = I18n.T("top.moreTip");
+            Get<Button>("Min").ToolTip = I18n.T("top.minTip");
+            Get<Button>("Max").ToolTip = Window.WindowState == WindowState.Maximized ? I18n.T("top.restoreTip") : I18n.T("top.maxTip");
+            Get<Button>("Exit").ToolTip = I18n.T("top.closeTip");
+            Get<Button>("HomeTab").ToolTip = I18n.T("top.homeTip");
+            Get<TextBlock>("HomeTabLabel").Text = I18n.T("top.home");
+            Get<Button>("TabList").ToolTip = I18n.T("top.tabListTip");
+            Get<TextBlock>("CompactHint").Text = I18n.T("top.compactHint");
+            Get<Button>("Back").ToolTip = I18n.T("nav.backTip");
+            Get<Button>("Forward").ToolTip = I18n.T("nav.forwardTip");
+            Get<Button>("Up").ToolTip = I18n.T("nav.upTip");
+            Get<Button>("Refresh").ToolTip = I18n.T("nav.refreshTip");
+            Get<Button>("External").ToolTip = I18n.T("nav.explorerTip");
+            Get<TextBlock>("ExternalLabel").Text = I18n.T("nav.explorer");
+            address.ToolTip = I18n.T("nav.addressTip");
+            Get<Button>("TreeReload").ToolTip = I18n.T("side.reloadTip");
+            Get<Button>("Locate").ToolTip = I18n.T("side.locateTip");
+            Get<TextBlock>("SidebarTitle").Text = I18n.T("side.title");
+            Get<GridSplitter>("SideSplit").ToolTip = I18n.T("side.splitTip");
+            Get<Button>("Add").ToolTip = I18n.T("home.addTip");
+            Get<TextBlock>("AddLabel").Text = I18n.T("home.add");
+            Get<Button>("Clear").ToolTip = I18n.T("home.clearTip");
+            Get<TextBlock>("Hint").Text = I18n.T("home.searchHint");
+            Get<TextBlock>("HomeTitle").Text = I18n.T("home.title");
+            Get<TextBlock>("ExportLabel").Text = I18n.T("home.export");
+            if (!resetStatus.IsEnabled) Get<TextBlock>("Status").Text = I18n.T("tips.home");
+        }
+
+        private void LanguageMenu()
+        {
+            var menu = Menu();
+            foreach (var opt in I18n.Supported)
+            {
+                string code = opt.Code;
+                var item = MenuItem(menu, opt.NativeName, delegate { Guard(delegate { SetLanguage(code); }); });
+                item.IsChecked = String.Equals(I18n.Current, code, StringComparison.OrdinalIgnoreCase);
+            }
+            Popup(Get<Button>("LangSwitch"), menu);
         }
 
         private void ToggleMax()
@@ -353,7 +413,7 @@ namespace Qiye
         {
             Window.Topmost = Compact ? miniPin : fullPin;
             var pin = Get<Button>("Pin");
-            pin.ToolTip = Window.Topmost ? "取消置顶" : "窗口置顶";
+            pin.ToolTip = Window.Topmost ? I18n.T("top.unpinTip") : I18n.T("top.pinTip");
             pin.Content = Window.Topmost ? "\uE77A" : "\uE718";
             pin.Background = Window.Topmost ? ColorOf("#BFE3DC") : Brushes.Transparent;
             pin.Foreground = Window.Topmost ? Teal : Ink;
@@ -368,7 +428,7 @@ namespace Qiye
             Show("Max", !Compact);
             Get<Border>("TitleBand").Height = Compact ? 37 : 48;
             WindowChrome.GetWindowChrome(Window).CaptionHeight=Compact ? 32 : 43;
-            Get<TextBlock>("CompactLabel").Text = Compact ? "展开" : "精简栏";
+            Get<TextBlock>("CompactLabel").Text = Compact ? I18n.T("top.expand") : I18n.T("top.compact");
             SetPin();
             Layout();
             if (Compact) Window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(SizeCompact));
@@ -437,44 +497,57 @@ namespace Qiye
                 AddReopenItem(menu);
                 menu.Items.Add(new Separator());
             }
-            MenuItem(menu, "添加文件夹…", delegate { Guard(delegate { Edit(null,null); }); });
-            MenuItem(menu, "在资源管理器中打开收藏", delegate {
+            MenuItem(menu, I18n.T("menu.addFolder"), delegate { Guard(delegate { Edit(null,null); }); });
+            MenuItem(menu, I18n.T("menu.openFavExternal"), delegate {
                 var sub = Menu();
                 foreach (var f in Library.Items)
                     MenuItem(sub,f.name,delegate { Guard(delegate { OpenExternal(f.path); }); });
                 if (sub.Items.Count > 0) Popup(Get<Button>("More"), sub);
             });
-            var resumeItem = MenuItem(menu, "启动时恢复上次标签页", delegate {
+            var resumeItem = MenuItem(menu, I18n.T("menu.restoreSession"), delegate {
                 restoreSession = !restoreSession;
                 if (!restoreSession) sessionPendingRestore = false;
                 SaveSession();
-                Status(restoreSession ? "已开启启动时恢复标签页" : "已关闭启动时恢复标签页");
+                Status(restoreSession ? I18n.T("status.sessionOn") : I18n.T("status.sessionOff"));
             });
             resumeItem.IsChecked = restoreSession;
+            var langRoot = new MenuItem { Header = I18n.T("menu.language"), Padding = new Thickness(7,6,18,6) };
+            foreach (var opt in I18n.Supported)
+            {
+                string code = opt.Code;
+                var sub = new MenuItem {
+                    Header = opt.NativeName,
+                    Padding = new Thickness(7,6,18,6),
+                    IsChecked = String.Equals(I18n.Current, code, StringComparison.OrdinalIgnoreCase)
+                };
+                sub.Click += delegate { Guard(delegate { SetLanguage(code); }); };
+                langRoot.Items.Add(sub);
+            }
+            menu.Items.Add(langRoot);
             menu.Items.Add(new Separator());
-            MenuItem(menu, "导出收藏到 JSON…", delegate { Guard(Export); });
-            MenuItem(menu, "从 JSON 合并收藏…", delegate { Guard(Import); });
+            MenuItem(menu, I18n.T("menu.exportJson"), delegate { Guard(Export); });
+            MenuItem(menu, I18n.T("menu.importJson"), delegate { Guard(Import); });
             if (File.Exists(Library.Seed))
-                MenuItem(menu, "找回缺失的 Clover 收藏…",delegate { Guard(delegate { Merge(Library.Seed); }); });
-            MenuItem(menu, "打开数据目录", delegate { Guard(delegate { OpenExternal(Library.Profile); }); });
+                MenuItem(menu, I18n.T("menu.recoverClover"),delegate { Guard(delegate { Merge(Library.Seed); }); });
+            MenuItem(menu, I18n.T("menu.openDataDir"), delegate { Guard(delegate { OpenExternal(Library.Profile); }); });
             var backups=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"栖页收藏夹");
             if (Directory.Exists(backups))
-                MenuItem(menu,"打开原始备份", delegate { Guard(delegate { OpenExternal(backups); }); });
+                MenuItem(menu,I18n.T("menu.openBackupDir"), delegate { Guard(delegate { OpenExternal(backups); }); });
             Popup(Get<Button>("More"), menu);
         }
         private void Export()
         {
-            var dlg = new SaveFileDialog { Title="导出收藏", Filter="栖页收藏 (*.json)|*.json",
-                FileName="栖页收藏-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json" };
+            var dlg = new SaveFileDialog { Title=I18n.T("dlg.exportTitle"), Filter=I18n.T("dlg.jsonFilter"),
+                FileName=I18n.T("dlg.exportPrefix")+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".json" };
             if (dlg.ShowDialog(Window)==true)
             {
                 Library.Export(dlg.FileName);
-                Status("已导出 " + Library.Items.Count + " 个收藏。");
+                Status(I18n.F("status.exported", Library.Items.Count));
             }
         }
         private void Import()
         {
-            var dlg = new OpenFileDialog { Title="合并收藏",Filter="栖页收藏 (*.json)|*.json" };
+            var dlg = new OpenFileDialog { Title=I18n.T("dlg.importTitle"),Filter=I18n.T("dlg.jsonFilter") };
             if (dlg.ShowDialog(Window)==true) Merge(dlg.FileName);
         }
         private void Merge(string file)
@@ -483,10 +556,10 @@ namespace Qiye
             foreach (var item in Library.Read(file))
                 if (!next.Any(f=>Library.Same(f.path,item.path))) next.Add(item);
             int count = next.Count - Library.Items.Count;
-            if (count==0) { MessageBox.Show(Window,"这些文件夹都已收藏。","栖页"); return; }
-            if (MessageBox.Show(Window,"将新增 "+count+" 个收藏，已有名称和顺序会保留。","合并收藏",
+            if (count==0) { MessageBox.Show(Window,I18n.T("dlg.allBookmarked"),I18n.T("app.shortName")); return; }
+            if (MessageBox.Show(Window,I18n.F("dlg.mergePrompt",count),I18n.T("dlg.mergeTitle"),
                 MessageBoxButton.OKCancel,MessageBoxImage.Question) == MessageBoxResult.OK)
-                Apply(next,"已合并 "+count+" 个收藏");
+                Apply(next,I18n.F("status.merged",count));
         }
         private void LoadWindowBounds()
         {

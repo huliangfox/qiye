@@ -104,7 +104,7 @@ namespace Qiye
             var toggle = Get<Button>("TreeSwitch");
             toggle.Background = showSidebar ? ColorOf("#CDE7E3") : Brushes.Transparent;
             toggle.Foreground = showSidebar ? Teal : Ink;
-            toggle.ToolTip = showSidebar ? "隐藏目录树  Ctrl+B" : "显示目录树  Ctrl+B";
+            toggle.ToolTip = showSidebar ? I18n.T("top.treeHideTip") : I18n.T("top.treeShowTip");
             Show("Sidebar", showSidebar);
             Show("SideSplit", showSidebar);
             sideWidth.MinWidth = showSidebar ? 145 : 0;
@@ -128,15 +128,15 @@ namespace Qiye
             treeVersion++;
             navigationVersion++;
             folders.Items.Clear();
-            var shortcuts = Section("常用位置");
-            AddPlace(shortcuts,"桌面",Environment.SpecialFolder.DesktopDirectory,"\uE7F4");
-            AddPlace(shortcuts,"文档",Environment.SpecialFolder.MyDocuments,"\uE8A5");
-            AddPlace(shortcuts,"图片",Environment.SpecialFolder.MyPictures,"\uEB9F");
+            var shortcuts = Section(I18n.T("side.quickAccess"));
+            AddPlace(shortcuts,I18n.T("side.desktop"),Environment.SpecialFolder.DesktopDirectory,"\uE7F4");
+            AddPlace(shortcuts,I18n.T("side.documents"),Environment.SpecialFolder.MyDocuments,"\uE8A5");
+            AddPlace(shortcuts,I18n.T("side.pictures"),Environment.SpecialFolder.MyPictures,"\uEB9F");
             var downloads = GetDownloadsPath();
             if (!String.IsNullOrWhiteSpace(downloads) && (downloads.StartsWith(@"\\") || Directory.Exists(downloads)))
-                shortcuts.Items.Add(Node("下载", downloads, "\uE896"));
+                shortcuts.Items.Add(Node(I18n.T("side.downloads"), downloads, "\uE896"));
 
-            computer = Section("此电脑");
+            computer = Section(I18n.T("side.thisPc"));
             int version = treeVersion;
             foreach (string root in Environment.GetLogicalDrives())
             {
@@ -206,7 +206,7 @@ namespace Qiye
                                               Margin=new Thickness(0,0,12,0) });
             var node = new Branch { Location=path, Header=row, Style=(Style)Window.Resources["Branch"] };
             // The placeholder gives each unopened folder an expander without querying every child.
-            node.Items.Add(Label("正在读取…",12,Muted));
+            node.Items.Add(Label(I18n.T("side.loading"),12,Muted));
             node.Expanded += async delegate(object sender, RoutedEventArgs e) {
                 if (e.OriginalSource==node) await EnsureChildren(node);
             };
@@ -221,12 +221,12 @@ namespace Qiye
             row.ContextMenu = Menu();
             row.ContextMenuOpening += delegate {
                 var menu = Menu();
-                MenuItem(menu,"在新标签页中打开",delegate { GoTo(node,true); });
-                MenuItem(menu,Library.Find(path)==null ? "添加到收藏夹…" : "编辑收藏…",
+                MenuItem(menu,I18n.T("menu.openInNewTab"),delegate { GoTo(node,true); });
+                MenuItem(menu,Library.Find(path)==null ? I18n.T("menu.addFavorite") : I18n.T("menu.editFavorite"),
                     delegate { Guard(delegate { Edit(Library.Find(path),path); }); });
-                MenuItem(menu,"复制路径",delegate { Guard(delegate { CopyPath(path); }); });
-                MenuItem(menu,"在资源管理器中打开",delegate { Guard(delegate { OpenExternal(path); }); });
-                MenuItem(menu,"在此处打开终端",delegate { Guard(delegate { OpenTerminal(path); }); });
+                MenuItem(menu,I18n.T("menu.copyPath"),delegate { Guard(delegate { CopyPath(path); }); });
+                MenuItem(menu,I18n.T("menu.openExternal"),delegate { Guard(delegate { OpenExternal(path); }); });
+                MenuItem(menu,I18n.T("menu.openTerminal"),delegate { Guard(delegate { OpenTerminal(path); }); });
                 row.ContextMenu = menu;
             };
             return node;
@@ -240,7 +240,7 @@ namespace Qiye
             if (version!=navigationVersion || isClosed) return;
             if (!exists)
             {
-                MessageBox.Show(Window,"暂时无法访问文件夹。\n"+path,"栖页");
+                MessageBox.Show(Window,I18n.F("dlg.folderUnreachable",path),I18n.T("app.shortName"));
                 FollowFolder();
                 return;
             }
@@ -295,7 +295,7 @@ namespace Qiye
             catch (Exception ex)
             {
                 node.Items.Clear();
-                var notice=Label("无法读取，请刷新重试",12,Muted);
+                var notice=Label(I18n.T("side.readError"),12,Muted);
                 notice.ToolTip=ex.Message;
                 node.Items.Add(notice);
             }

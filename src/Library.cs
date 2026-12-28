@@ -27,6 +27,7 @@ namespace Qiye
         {
             Profile = profile;
             Directory.CreateDirectory(profile);
+            I18n.Load(profile);
             FileName = Path.Combine(profile, "favorites.json");
             if (!File.Exists(FileName) && !File.Exists(FileName + ".bak"))
             {
@@ -40,7 +41,7 @@ namespace Qiye
                 if (File.Exists(FileName))
                     File.Move(FileName, Path.Combine(profile, "unreadable-" + Guid.NewGuid().ToString("N") + ".json"));
                 Commit(restored);
-                Notice = "已从上一次自动备份恢复收藏。";
+                Notice = I18n.T("status.restoredBackup");
             }
         }
 
@@ -52,7 +53,7 @@ namespace Qiye
             path = path.Replace('/', '\\');
             if (path.StartsWith(@"\\?\") || path.StartsWith(@"\\.\") ||
                 !(path.StartsWith(@"\\") || (path.Length >= 3 && char.IsLetter(path[0]) && path[1] == ':' && path[2] == '\\')))
-                throw new InvalidDataException("请填写文件夹完整路径，例如 C:\\Windows。");
+                throw new InvalidDataException(I18n.T("err.fullPathRequired"));
             path = Path.GetFullPath(path);
             return path.Length > Path.GetPathRoot(path).Length ? path.TrimEnd('\\') : path;
         }
@@ -76,11 +77,11 @@ namespace Qiye
         internal List<Favorite> Read(string file)
         {
             var items = json.Deserialize<List<Favorite>>(File.ReadAllText(file, Encoding.UTF8));
-            if (items == null) throw new InvalidDataException("无法读取收藏数据。");
+            if (items == null) throw new InvalidDataException(I18n.T("err.readFavoritesFailed"));
             foreach (var item in items)
             {
                 if (item == null || String.IsNullOrWhiteSpace(item.name))
-                    throw new InvalidDataException("有收藏缺少名称，请核对文件。");
+                    throw new InvalidDataException(I18n.T("err.missingFavoriteName"));
                 item.path = Normalize(item.path);
             }
             return items;
@@ -89,7 +90,7 @@ namespace Qiye
         internal void Export(string path)
         {
             if (Same(path, Seed) || Same(path, FileName) || Same(path, FileName+".bak"))
-                throw new IOException("请选择一个新的文件名导出。");
+                throw new IOException(I18n.T("err.chooseNewExportName"));
             Write(path, Items, false);
         }
 

@@ -17,7 +17,7 @@ namespace Qiye
     {
         static void CheckFolder(string path)
         {
-            if (!Directory.Exists(path)) throw new DirectoryNotFoundException("找不到该文件夹或暂时无法访问。");
+            if (!Directory.Exists(path)) throw new DirectoryNotFoundException(I18n.T("err.folderNotFound"));
         }
         static void OpenExternal(string path)
         {
@@ -77,11 +77,11 @@ namespace Qiye
                 if (!page.Ready)
                 {
                     CloseRange(Pages.IndexOf(page),1,null,false);
-                    if (MessageBox.Show(Window,"内置文件夹视图暂时不可用。要在系统资源管理器中打开吗？\n\n"+reason,
-                        "栖页",MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
+                    if (MessageBox.Show(Window,I18n.F("dlg.shellUnavailable",reason),
+                        I18n.T("app.shortName"),MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
                         Guard(delegate { OpenExternal(page.Current); });
                 }
-                else { UpdateAddress(); MessageBox.Show(Window,reason,"栖页"); }
+                else { UpdateAddress(); MessageBox.Show(Window,reason,I18n.T("app.shortName")); }
             };
             Pages.Insert(index,page);
             host.Children.Add(page);
@@ -131,7 +131,7 @@ namespace Qiye
             }
             if (first!=null) Select(home ? null : target ?? first);
             if (missing.Count>0)
-                MessageBox.Show(Window,"暂时无法打开以下目录\n"+String.Join("\n",missing),"恢复标签页");
+                MessageBox.Show(Window,I18n.F("dlg.restoreMissing",String.Join("\n",missing)),I18n.T("dlg.restoreTitle"));
         }
         private void Reopen()
         {
@@ -144,7 +144,7 @@ namespace Qiye
         private void AddReopenItem(ContextMenu menu)
         {
             int n=closed.Count==0 ? 0 : closed[closed.Count-1].Count;
-            string label=n>1 ? "恢复刚关闭的 "+n+" 个标签页" : "恢复关闭的标签页";
+            string label=n>1 ? I18n.F("menu.reopenMany",n) : I18n.T("menu.reopenOne");
             var entry=MenuItem(menu,label,delegate { Guard(Reopen); });
             entry.InputGestureText="Ctrl+Shift+T";
             entry.IsEnabled=n>0;
@@ -158,14 +158,14 @@ namespace Qiye
         private void UpdateAddress()
         {
             FollowFolder();
-            if (Active==null) { Window.Title="栖页 · 文件夹收藏"; return; }
-            Window.Title=Caption(Active)+"  ·  栖页";
+            if (Active==null) { Window.Title=I18n.T("app.title"); return; }
+            Window.Title=Caption(Active)+"  ·  "+I18n.T("app.shortName");
             address.Text=Active.Current;
             var star=Get<Button>("Star");
             bool saved=Library.Find(Active.Current)!=null;
             star.Foreground=saved ? ColorOf("#DA901B") : Ink;
             star.Content=saved ? "\uE735" : "\uE734";
-            star.ToolTip=saved ? "编辑当前收藏  Ctrl+D" : "收藏当前文件夹  Ctrl+D";
+            star.ToolTip=saved ? I18n.T("nav.starEditTip") : I18n.T("nav.starAddTip");
             Get<Button>("Back").IsEnabled=Active.CanGoBack;
             Get<Button>("Forward").IsEnabled=Active.CanGoForward;
             Get<Button>("Up").IsEnabled=Directory.GetParent(Active.Current)!=null;
@@ -180,32 +180,32 @@ namespace Qiye
             var menu=Menu();
             int index=Pages.IndexOf(page);
             var favorite=Library.Find(page.Current);
-            var add=MenuItem(menu, favorite==null ? "添加到收藏夹…" : "编辑收藏…",
+            var add=MenuItem(menu, favorite==null ? I18n.T("menu.addFavorite") : I18n.T("menu.editFavorite"),
                 delegate { Guard(delegate { Edit(Library.Find(page.Current),page.Current); }); });
             if (page==Active) add.InputGestureText="Ctrl+D";
-            var copy=MenuItem(menu,"复制文件夹路径",delegate { Guard(delegate { CopyPath(page.Current); }); });
+            var copy=MenuItem(menu,I18n.T("menu.copyFolderPath"),delegate { Guard(delegate { CopyPath(page.Current); }); });
             if (page==Active) copy.InputGestureText="Ctrl+Shift+C";
-            MenuItem(menu,"在资源管理器中打开",delegate { Guard(delegate { OpenExternal(page.Current); }); });
-            MenuItem(menu,"在此处打开终端",delegate { Guard(delegate { OpenTerminal(page.Current); }); });
-            MenuItem(menu,"复制标签页",delegate {
+            MenuItem(menu,I18n.T("menu.openExternal"),delegate { Guard(delegate { OpenExternal(page.Current); }); });
+            MenuItem(menu,I18n.T("menu.openTerminal"),delegate { Guard(delegate { OpenTerminal(page.Current); }); });
+            MenuItem(menu,I18n.T("menu.duplicateTab"),delegate {
                 Guard(delegate {
                     CheckFolder(page.Current);
                     Select(Insert(page.Current, Pages.IndexOf(page)+1));
                 });
             });
             menu.Items.Add(new Separator());
-            var close=MenuItem(menu,"关闭标签页",delegate { Guard(delegate { ClosePage(page); }); });
+            var close=MenuItem(menu,I18n.T("menu.closeTab"),delegate { Guard(delegate { ClosePage(page); }); });
             if (page==Active) close.InputGestureText="Ctrl+W";
-            MenuItem(menu,"关闭左侧标签页",delegate {
+            MenuItem(menu,I18n.T("menu.closeLeft"),delegate {
                 Guard(delegate { CloseRange(0,Pages.IndexOf(page),page); });
             }).IsEnabled=index>0;
-            MenuItem(menu,"关闭右侧标签页",delegate {
+            MenuItem(menu,I18n.T("menu.closeRight"),delegate {
                 Guard(delegate {
                     int start=Pages.IndexOf(page)+1;
                     if (start>0) CloseRange(start,Pages.Count-start,page);
                 });
             }).IsEnabled=index<Pages.Count-1;
-            MenuItem(menu,"关闭其他标签页",delegate {
+            MenuItem(menu,I18n.T("menu.closeOthers"),delegate {
                 if (Pages.Contains(page)) Guard(delegate { CloseRange(0,Pages.Count,page); });
             }).IsEnabled=Pages.Count>1;
             menu.Items.Add(new Separator());
@@ -279,7 +279,7 @@ namespace Qiye
                 select.Height=33;
                 select.Padding=new Thickness(10,2,7,2);
                 row.Children.Add(select);
-                var close=Make("Glyph","\uE711",delegate { ClosePage(p); },"关闭标签页  Ctrl+W");
+                var close=Make("Glyph","\uE711",delegate { ClosePage(p); },I18n.T("menu.closeTabTip"));
                 close.FontSize=10;
                 close.Width=23;
                 close.Height=23;
@@ -368,7 +368,7 @@ namespace Qiye
                 if (Shortcut(key,Keyboard.Modifiers)) { handled=true; return; }
                 if (Active!=null) handled=Active.Translate(ref message);
             }
-            catch (Exception ex) { MessageBox.Show(Window,ex.Message,"栖页"); }
+            catch (Exception ex) { MessageBox.Show(Window,ex.Message,I18n.T("app.shortName")); }
         }
     }
 }

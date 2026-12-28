@@ -1,59 +1,56 @@
-# 栖页 · Qiye 1.2.2
+# SuperEx (栖页 · Qiye) 1.3.0
 
-Windows 11 x64 的多标签文件夹浏览器。把常用文件夹放在收藏栏，在标签页之间切换，用左侧目录树浏览各个磁盘。支持精简置顶模式。
+Lightweight tabbed folder explorer for Windows 11 x64 — **Super Explorer (SuperEx)**. Pin favorite folders, switch between native Explorer tabs, browse drives with a sidebar tree, or collapse into an always-on-top mini bar.
 
-**源码公开，非商业使用免费。商业使用须事先取得原作者的书面授权。** 详见 [非商业使用许可协议](LICENSE)。
+**Multi-language ready**: defaults to **English (`SuperEx`)**, with instant one-click switching between **English**, **简体中文 (栖页)**, **繁體中文 (棲頁)**, and **日本語 (SuperEx)** via the globe button (`🌐`) in the title bar or the `…` menu — no restart required.
 
-## 运行
+**Source-available, free for non-commercial use. Commercial use requires prior written authorization from the author.** See [LICENSE](LICENSE).
 
-解压 Windows x64 运行包，双击 `Qiye.exe`。运行环境为 Windows 11 x64 和 .NET Framework 4.8 或更高的 4.x 版本。程序独立运行，文件列表使用 Windows 自带的文件夹视图。
+---
 
-首次运行时，点击“添加收藏”，或将文件夹拖到收藏页。可在左侧“此电脑”展开磁盘，按需逐层访问文件夹。在同一台电脑上更新版本时，先关闭正在运行的栖页，再运行新版。
+## Quick Start (English)
 
-## 浏览和管理
+Extract the Windows x64 package and double-click `Qiye.exe` (requires Windows 11 x64 with built-in .NET Framework 4.8+). Standalone single executable (~140 KB), using the native Windows folder view.
 
-| 需要做的事 | 操作 |
+| Action | How |
 | --- | --- |
-| 显示或隐藏左侧文件夹树 | 点击顶部“目录树”或按 Ctrl+B。拖动分隔条调整宽度，程序会记住选择 |
-| 浏览目录 | 点击箭头展开或折叠，点击名称在当前页打开，Ctrl+单击或中键在新标签打开 |
-| 定位与刷新 | 左栏顶部的定位按钮展开当前目录，刷新按钮重新读取目录和磁盘 |
-| 管理目录 | 右键点击目录可添加收藏、复制路径、在资源管理器中打开或在此处打开终端 |
-| 查找和添加收藏 | Ctrl+K 搜索名称或路径，Ctrl+D 收藏或编辑当前目录 |
-| 管理收藏 | 单击打开，中键在新标签打开，拖动卡片调整顺序，右键编辑名称、路径或移除收藏 |
-| 切换标签 | Ctrl+Tab 向后切换，Ctrl+Shift+Tab 向前切换，Ctrl+1 至 8 直选，Ctrl+9 跳到最后一个 |
-| 调整标签 | 拖动标签排序。右键可复制标签、收藏目录、打开终端、关闭左侧、右侧或其他标签 |
-| 关闭或恢复 | 双击或中键关闭标签，Ctrl+W 关闭当前页，Ctrl+Shift+T 恢复最近一次关闭的单页或整组标签；支持启动时自动恢复上次标签页 |
-| 导航与快捷操作 | Ctrl+L 编辑路径，Alt+← / 鼠标侧键后退，Alt+→ / 鼠标侧键前进，Alt+↑ 上一级，F5 刷新，Ctrl+Shift+C 复制当前路径，Ctrl+Shift+E 在资源管理器中打开 |
-| 退格键 | Backspace 返回本标签上一个访问的目录，历史用完时逐级返回父目录。编辑文本时用于删字 |
-| 精简栏 | Ctrl+Shift+B 切换。精简栏中点击收藏会在系统资源管理器内打开 |
-| 窗口 | 双击标题空白区域切换最大化和还原，图钉按钮控制置顶，自动记住窗口尺寸与位置 |
+| Switch language | Click the globe button (`🌐`) on the title bar or `…` → `Language / 语言` (saved in `lang.txt`) |
+| Toggle folder tree | Click `Folders` or press `Ctrl+B`; drag the divider to resize (remembered automatically) |
+| Browse tree | Click chevron to expand/collapse, click name to open, `Ctrl+Click` or middle-click for new tab |
+| Locate & refresh | Use Locate / Refresh icons at the top of the sidebar |
+| Manage folders | Right-click any tree node to bookmark, copy path, open in File Explorer, or open terminal here |
+| Search & bookmark | `Ctrl+K` to search favorites, `Ctrl+D` to bookmark or edit the active folder |
+| Manage favorites | Click to open, middle-click for new tab, drag cards to reorder, right-click to edit/remove |
+| Switch tabs | `Ctrl+Tab` / `Ctrl+Shift+Tab`, `Ctrl+1`–`8` direct jump, `Ctrl+9` last tab |
+| Manage tabs | Drag to reorder; right-click to duplicate, bookmark, open terminal, close left/right/others |
+| Close & restore | Double-click or middle-click tab, `Ctrl+W` close, `Ctrl+Shift+T` undo close; optional auto-restore on startup |
+| Navigation & shortcuts | `Ctrl+L` edit path, `Alt+←` / `Alt+→` / mouse side buttons, `Alt+↑` up, `F5` refresh, `Ctrl+Shift+C` copy path, `Ctrl+Shift+E` open in Explorer |
+| Backspace | Goes back in tab history, then up to parent folder; works normally when editing text |
+| Mini bar | `Ctrl+Shift+B` to toggle compact always-on-top strip (opens favorites in File Explorer) |
+| Window | Double-click title bar blank space to maximize/restore; remembers window size & position |
 
-目录树列出 Windows 分配的盘符和当前已打开的网络共享根目录，展开时读取直接子文件夹。不可访问的目录可能需要相应权限或等待设备重新连接。目录树支持文件系统路径，虚拟控制面板等系统视图请用 Windows 资源管理器。
+### Local Data & Migration
 
-## 本地数据与迁移
+User data (`favorites.json`, automatic `.bak`, `sidebar.txt`, `window.txt`, `session.txt`, `last-view.txt`, `lang.txt`) is stored in `%LOCALAPPDATA%\QiyeFolders`. Use `…` to export/merge favorites JSON or open the data folder. Upgrading from Qiye 1.2.x preserves all existing favorites and settings seamlessly.
 
-栖页将收藏、上一次收藏修改的备份、侧栏宽度、窗口位置尺寸、上次打开的标签页会话和视图偏好存放在 `%LOCALAPPDATA%\QiyeFolders`。在右上角“…”菜单中可打开数据目录、切换启动时是否恢复标签页或导入、导出收藏。导入会按文件夹路径合并，保留已有收藏的名称和顺序。
-
-导出文件是 UTF-8 JSON 数组，每项包含 `name` 和 `path`，例如
-
-```json
-[
-  { "name": "Windows", "path": "C:\\Windows" }
-]
-```
-
-迁移电脑时，请将收藏 JSON 单独保管，在新电脑导入。目标盘符变化时，右键编辑收藏路径。公开分享请使用构建产物中的程序、说明和许可证，个人收藏文件内含本地路径。
-
-## 从源码构建
-
-在 Windows 11 x64 上将源码完整解压。在项目根目录打开 PowerShell，执行以下命令。
+### Build from Source
 
 ```powershell
-.\Build.ps1
+.\Build.ps1          # builds build\Qiye.exe
+.\Build.ps1 -Test    # builds and runs full Smoke integration tests
 ```
 
-脚本调用 .NET Framework 4.x 自带的 64 位 C# 编译器，生成 `build\Qiye.exe`，并将许可和说明复制到构建目录。可通过 `.\Build.ps1 -Test` 用临时数据运行集成检查。发布运行包时收录 `Qiye.exe`、`README.md`、`LICENSE` 三个文件。
+---
 
-## 商业授权
+## 中文说明（栖页 · SuperEx 1.3.0）
 
-商业产品集成、经营性内部使用、销售或有偿交付等场景请先联系原作者。可在原始发布仓库提交标题含“商业授权”的 Issue，说明使用场景。请将合同、联系方式等敏感资料留到双方确认的私下渠道。实际使用范围以书面授权为准。
+Windows 11 x64 轻量多标签文件夹浏览器。把常用文件夹放在收藏栏，在原生文件视图标签页之间快速切换，用左侧目录树浏览各磁盘，并支持精简置顶条模式。
+
+- **多语言热切换**：默认英文界面（**SuperEx**），点击标题栏右上角地球图标（`🌐`）或 `…` →「Language / 语言」即可免重启切换 **English / 简体中文 / 繁體中文 / 日本語**，选择自动记住。
+- **平滑兼容升级**：继续使用 `Qiye.exe` 与 `%LOCALAPPDATA%\QiyeFolders` 数据目录，老版本收藏、侧栏宽度、窗口位置与标签页会话零迁移直接沿用。更新版本时先关闭正在运行的旧版，再启动新版即可。
+- **核心快捷操作**：
+  - `Ctrl+B` 开关目录树 ｜ `Ctrl+Shift+B` 切换精简置顶栏 ｜ `Ctrl+K` 搜索收藏 ｜ `Ctrl+D` 收藏当前目录
+  - `Ctrl+W` 关标签 ｜ `Ctrl+Shift+T` 恢复刚关闭的标签 ｜ `Ctrl+Tab` / `Ctrl+1~9` 切标签
+  - `Ctrl+L` 编辑路径 ｜ `Alt+←/→` 或鼠标侧键前进后退 ｜ `Alt+↑` 上一级 ｜ `Backspace` 回退/上级 ｜ `F5` 刷新
+  - `Ctrl+Shift+C` 复制当前路径 ｜ `Ctrl+Shift+E` 在系统资源管理器中打开 ｜ 右键任意目录/收藏/标签支持「在此处打开终端」
+- **开源构建与商业授权**：源码公开，非商业使用免费。商业产品集成、经营性内部使用、销售或有偿交付等场景请先联系原作者取得书面授权（详见 [LICENSE](LICENSE)）。

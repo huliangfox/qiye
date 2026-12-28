@@ -15,7 +15,7 @@ try {
         "/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll",
         "/r:$framework\WPF\PresentationFramework.dll"
     )
-    $sources = @('App.cs','ShellPane.cs','Library.cs','Favorites.cs','Tabs.cs','FolderTree.cs')
+    $sources = @('I18n.cs','App.cs','ShellPane.cs','Library.cs','Favorites.cs','Tabs.cs','FolderTree.cs')
     & $compiler @options /target:winexe "/out:$build\Qiye.exe" /main:Qiye.Entry @sources
     if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE)" }
     Copy-Item -LiteralPath '..\LICENSE','..\README.md' -Destination $build

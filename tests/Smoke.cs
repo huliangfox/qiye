@@ -65,6 +65,20 @@ namespace Qiye
         {
             var lib=desk.Library;
             Expect(lib.Items.Count==0,"empty initial profile");
+            Expect(I18n.Current=="en" && desk.Window.Title=="SuperEx · Super Explorer" &&
+                   desk.Get<TextBlock>("HomeTitle").Text=="My Favorites" &&
+                   desk.Get<TextBlock>("TreeSwitchLabel").Text=="Folders","default English SuperEx UI");
+            desk.SetLanguage("zh-CN");
+            Expect(I18n.Current=="zh-CN" && desk.Window.Title=="栖页 · 文件夹收藏" &&
+                   desk.Get<TextBlock>("HomeTitle").Text=="我的收藏" &&
+                   File.ReadAllText(Path.Combine(lib.Profile,"lang.txt")).Trim()=="zh-CN","live switch to zh-CN");
+            desk.SetLanguage("zh-TW");
+            Expect(I18n.Current=="zh-TW" && desk.Window.Title=="棲頁 · 資料夾收藏","live switch to zh-TW");
+            desk.SetLanguage("ja");
+            Expect(I18n.Current=="ja" && desk.Window.Title=="SuperEx · フォルダエクスプローラー" &&
+                   desk.Get<TextBlock>("HomeTitle").Text=="お気に入り","live switch to ja");
+            desk.SetLanguage("en");
+            Expect(I18n.Current=="en" && desk.Window.Title=="SuperEx · Super Explorer","live switch back to en");
             var a=Directory.CreateDirectory(Path.Combine(sample,"Examples","Alpha")).FullName;
             var b=Directory.CreateDirectory(Path.Combine(a,"Beta")).FullName;
             var c=Directory.CreateDirectory(Path.Combine(b,"Gamma")).FullName;
@@ -205,10 +219,12 @@ namespace Qiye
             Expect(File.ReadAllLines(sessionPath).Length==5,"compact restart preserves saved session");
 
             File.WriteAllText(Path.Combine(profile,"last-view.txt"), "home");
+            File.WriteAllText(Path.Combine(profile,"lang.txt"), "zh-CN");
             var restoredDesk=new Desk(new Library(profile));
             restoredDesk.Window.ShowActivated=false;
             restoredDesk.Window.ShowInTaskbar=false;
             restoredDesk.Window.Opacity=0;
+            Expect(I18n.Current=="zh-CN" && restoredDesk.Get<TextBlock>("HomeTitle").Text=="我的收藏","restore persisted language");
             Expect(Math.Abs(restoredDesk.Window.Width-920)<1 && Math.Abs(restoredDesk.Window.Height-540)<1,"restore saved window bounds");
             var tcsRestore=new TaskCompletionSource<bool>();
             restoredDesk.Window.ContentRendered+=delegate { tcsRestore.TrySetResult(true); };

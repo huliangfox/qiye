@@ -32,7 +32,7 @@ namespace Qiye
                 BindDrag(b,f);
                 strip.Children.Add(b);
             }
-            var add=Make("Glyph","\uE710",delegate { Edit(null,null); },"添加收藏");
+            var add=Make("Glyph","\uE710",delegate { Edit(null,null); },I18n.T("home.add"));
             add.Width=31;
             add.Height=30;
             strip.Children.Add(add);
@@ -44,7 +44,7 @@ namespace Qiye
         {
             if (!Directory.Exists(f.path))
             {
-                if (MessageBox.Show(Window,"暂时无法访问以下文件夹，是否修改收藏路径？\n\n"+f.path,
+                if (MessageBox.Show(Window,I18n.F("dlg.missingFavPrompt",f.path),
                     f.name,MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes) Edit(f,null);
                 return;
             }
@@ -85,14 +85,14 @@ namespace Qiye
                 var more=new Button {Style=(Style)Window.Resources["Glyph"],Content="\uE712",
                     Width=25,Height=28,Foreground=Muted,Margin=new Thickness(0,0,9,0),
                     HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,
-                    ToolTip="管理收藏", IsTabStop=false};
+                    ToolTip=I18n.T("menu.manageFavTip"), IsTabStop=false};
                 more.Click+=delegate { Popup(more,Actions(f)); };
                 cell.Children.Add(more);
                 cards.Children.Add(cell);
             }
             int count=cards.Children.Count;
             Get<TextBlock>("Count").Text = keywords.Length==0 ? count.ToString() : count+" / "+Library.Items.Count;
-            Get<TextBlock>("Empty").Text=keywords.Length==0 ? "拖入文件夹，或点击“添加收藏”" : "没有匹配的收藏，试试其他名称或路径";
+            Get<TextBlock>("Empty").Text=keywords.Length==0 ? I18n.T("home.empty") : I18n.T("home.noMatch");
             Show("Empty",count==0);
             SizeCards();
         }
@@ -100,18 +100,18 @@ namespace Qiye
         private ContextMenu Actions(Favorite f)
         {
             var menu=Menu();
-            MenuItem(menu,"在栖页中打开",delegate { Guard(delegate {
+            MenuItem(menu,I18n.T("menu.openInApp"),delegate { Guard(delegate {
                 if (Compact) ToggleCompact();
                 Open(f.path);
             }); });
-            MenuItem(menu,"在资源管理器中打开",delegate { Guard(delegate { OpenExternal(f.path); }); });
-            MenuItem(menu,"在此处打开终端",delegate { Guard(delegate { OpenTerminal(f.path); }); });
-            MenuItem(menu,"复制路径",delegate { Guard(delegate { CopyPath(f.path); }); });
+            MenuItem(menu,I18n.T("menu.openExternal"),delegate { Guard(delegate { OpenExternal(f.path); }); });
+            MenuItem(menu,I18n.T("menu.openTerminal"),delegate { Guard(delegate { OpenTerminal(f.path); }); });
+            MenuItem(menu,I18n.T("menu.copyPath"),delegate { Guard(delegate { CopyPath(f.path); }); });
             menu.Items.Add(new Separator());
-            MenuItem(menu,"编辑名称和路径…",delegate { Guard(delegate { Edit(f,null); }); });
+            MenuItem(menu,I18n.T("menu.editNamePath"),delegate { Guard(delegate { Edit(f,null); }); });
             if (Library.Items.IndexOf(f)>0)
-                MenuItem(menu,"移到最前",delegate { Guard(delegate { Move(f,0); }); });
-            MenuItem(menu,"移除收藏…",delegate { Guard(delegate { Remove(f); }); });
+                MenuItem(menu,I18n.T("menu.moveTop"),delegate { Guard(delegate { Move(f,0); }); });
+            MenuItem(menu,I18n.T("menu.removeFavorite"),delegate { Guard(delegate { Remove(f); }); });
             return menu;
         }
         private void BindDrag(Button b, Favorite f)
@@ -174,8 +174,8 @@ namespace Qiye
                     if (!next.Any(x=>Library.Same(x.path,path))) next.Add(new Favorite {name=Library.ShortName(path),path=path});
                 }
                 int count=next.Count-Library.Items.Count;
-                if (count>0) Apply(next,"已添加 "+count+" 个文件夹");
-                else MessageBox.Show(Window,"请拖入尚未收藏的文件夹。","栖页");
+                if (count>0) Apply(next,I18n.F("status.addedFolders",count));
+                else MessageBox.Show(Window,I18n.T("dlg.dragHint"),I18n.T("app.shortName"));
             });
         }
 
@@ -190,15 +190,15 @@ namespace Qiye
             var next=Library.Items.ToList();
             if (next.IndexOf(item)==destination || !next.Remove(item)) return;
             next.Insert(destination,item);
-            Apply(next,"已保存收藏顺序");
+            Apply(next,I18n.T("status.orderSaved"));
         }
         private void Remove(Favorite item)
         {
-            if (MessageBox.Show(Window,"从收藏夹移除“"+item.name+"”？\n磁盘上的文件夹和文件都会保留。",
-                "移除收藏",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
+            if (MessageBox.Show(Window,I18n.F("dlg.removePrompt",item.name),
+                I18n.T("dlg.removeTitle"),MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
             var next=Library.Items.ToList();
             next.Remove(item);
-            Apply(next,"已移除收藏");
+            Apply(next,I18n.T("status.removed"));
         }
         private void CurrentFavorite()
         {
@@ -215,7 +215,7 @@ namespace Qiye
         }
         private void Edit(Favorite current,string initial)
         {
-            var editor=new Window {Title=current==null ? "添加收藏" : "编辑收藏",Width=520,
+            var editor=new Window {Title=current==null ? I18n.T("dlg.addTitle") : I18n.T("dlg.editTitle"),Width=520,
                 SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,
                 Owner=Window,WindowStartupLocation=Compact ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
                 FontFamily=Window.FontFamily,FontSize=14,Background=ColorOf("#F7F9FA"), Icon=Window.Icon };
@@ -225,12 +225,12 @@ namespace Qiye
             var editName=Field();
             editPath.Text=current==null ? initial ?? "" : current.path;
             editName.Text=current==null ? (initial==null ? "" : Library.ShortName(initial)) : current.name;
-            stack.Children.Add(Label("文件夹路径",13,Muted));
+            stack.Children.Add(Label(I18n.T("dlg.folderPath"),13,Muted));
             var row=new DockPanel {Margin=new Thickness(0,7,0,17)};
-            var pick=Make("Quiet","浏览…",delegate {
+            var pick=Make("Quiet",I18n.T("dlg.browse"),delegate {
                 using (var picker=new System.Windows.Forms.FolderBrowserDialog())
                 {
-                    picker.Description="选择要收藏的文件夹";
+                    picker.Description=I18n.T("dlg.browseDesc");
                     picker.ShowNewFolderButton=false;
                     if (Directory.Exists(editPath.Text)) picker.SelectedPath=editPath.Text;
                     if (picker.ShowDialog(new HandleOwner(editor))==System.Windows.Forms.DialogResult.OK)
@@ -240,15 +240,15 @@ namespace Qiye
                         editPath.Text=picker.SelectedPath;
                     }
                 }
-            },"选择文件夹");
+            },I18n.T("dlg.browseTip"));
             pick.Background=ColorOf("#E5EDEF");
             pick.Margin=new Thickness(8,0,0,0);
-            pick.Width=80;
+            pick.Width=84;
             DockPanel.SetDock(pick,Dock.Right);
             row.Children.Add(pick);
             row.Children.Add(editPath);
             stack.Children.Add(row);
-            stack.Children.Add(Label("收藏名称",13,Muted));
+            stack.Children.Add(Label(I18n.T("dlg.favName"),13,Muted));
             editName.Margin=new Thickness(0,7,0,0);
             stack.Children.Add(editName);
             var warning=Label("",12,ColorOf("#AA461D"));
@@ -256,31 +256,31 @@ namespace Qiye
             warning.Height=19;
             stack.Children.Add(warning);
             var controls=new StackPanel {Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right};
-            var cancel=Make("Quiet","取消",delegate { editor.DialogResult=false; },null);
+            var cancel=Make("Quiet",I18n.T("dlg.cancel"),delegate { editor.DialogResult=false; },null);
             cancel.IsCancel=true;
-            cancel.Width=76;
+            cancel.MinWidth=76;
             controls.Children.Add(cancel);
-            var save=Make("Primary","保存",delegate {
+            var save=Make("Primary",I18n.T("dlg.save"),delegate {
                 try
                 {
                     var path=Library.Normalize(editPath.Text);
                     if (current==null || !Library.Same(current.path,path)) CheckFolder(path);
                     var duplicate=Library.Find(path);
                     if (duplicate!=null && duplicate!=current)
-                        throw new InvalidOperationException("此文件夹已收藏为“"+duplicate.name+"”。");
+                        throw new InvalidOperationException(I18n.F("dlg.duplicateFav",duplicate.name));
                     var name=String.IsNullOrWhiteSpace(editName.Text) ? Library.ShortName(path) : editName.Text.Trim();
                     var updated=new Favorite {name=name,path=path};
                     var next=Library.Items.ToList();
                     if (current==null) next.Add(updated);
                     else next[next.IndexOf(current)]=updated;
-                    Apply(next, "已保存“"+name+"”");
+                    Apply(next, I18n.F("status.saved",name));
                     search.Clear();
                     editor.DialogResult=true;
                 }
                 catch (Exception ex) { warning.Text=ex.Message; }
             },null);
             save.IsDefault=true;
-            save.Width=90;
+            save.MinWidth=90;
             save.Margin=new Thickness(9,0,0,0);
             controls.Children.Add(save);
             stack.Children.Add(controls);
