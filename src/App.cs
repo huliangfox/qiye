@@ -13,13 +13,14 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("SuperEx · Super Explorer")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
 [assembly: AssemblyProduct("SuperEx")]
 [assembly: ComVisible(false)]
 
@@ -75,33 +76,93 @@ namespace Qiye
 
     internal sealed partial class Desk
     {
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+        [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
+        [DllImport("user32.dll", SetLastError=true)] private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+        [DllImport("user32.dll", SetLastError=true)] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+        [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+        [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string lpModuleName);
+        private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        private const int HotkeyId = 0x5159;
+
         internal readonly Window Window;
         internal readonly Library Library;
         internal readonly List<ShellPane> Pages = new List<ShellPane>();
         internal ShellPane Active;
         internal bool Compact;
         internal bool HasResumeArgs;
+        internal bool EnableGlobalHotkey = true;
+        internal bool DarkTheme { get { return darkTheme; } }
+        internal string HotkeyMode { get { return hotkeyMode; } }
+
         private bool fullPin, miniPin = true;
         private bool maximizedFromStrip, startMaximized;
         private bool restoreSession = true, sessionPendingRestore, isClosed;
-        private readonly string modeFile, windowFile, sessionFile;
+        private bool darkTheme;
+        private string hotkeyMode = "win+e";
+        private bool hotkeyRegistered;
+        private IntPtr kbHook;
+        private LowLevelKeyboardProc kbHookProc;
+        private bool winEHeld, swallowEUp;
+        private HwndSource hwndSource;
+        private readonly string modeFile, windowFile, sessionFile, themeFile, hotkeyFile;
         private Rect normalBounds;
         private WindowState normalState;
-        private readonly BitmapImage folder = LoadImage("folder.png");
         private readonly TextBox search, address;
         private readonly StackPanel tabs;
         private readonly WrapPanel cards, strip;
         private readonly Grid host;
         private readonly DispatcherTimer resetStatus = new DispatcherTimer { Interval=TimeSpan.FromSeconds(4) };
-        private static readonly Brush Ink = ColorOf("#20353B"), Muted = ColorOf("#667C84");
-        private static readonly Brush Teal = ColorOf("#08776E"), Pale = ColorOf("#D6EEE9");
         private static readonly FontFamily UiFont = new FontFamily("Segoe UI, Microsoft YaHei UI, Yu Gothic UI");
+        private static readonly Geometry FolderBackGeom = FrozenGeometry("M2,6.2 C2,4.55 3.34,3.2 5,3.2 L9.3,3.2 C10.05,3.2 10.76,3.55 11.22,4.15 L12.3,5.55 L19,5.55 C20.66,5.55 22,6.89 22,8.55 L22,10.5 L2,10.5 Z");
+        private static readonly Geometry FolderFrontGeom = FrozenGeometry("M2,8.4 C2,7.18 2.98,6.2 4.2,6.2 L19.8,6.2 C21.02,6.2 22,7.18 22,8.4 L22,17.8 C22,19.46 20.66,20.8 19,20.8 L5,20.8 C3.34,20.8 2,19.46 2,17.8 Z");
 
+        private Brush Ink { get { return (Brush)Window.Resources["Ink"]; } }
+        private Brush InkSoft { get { return (Brush)Window.Resources["InkSoft"]; } }
+        private Brush Muted { get { return (Brush)Window.Resources["Muted"]; } }
+        private Brush Teal { get { return (Brush)Window.Resources["Accent"]; } }
+        private Brush Pale { get { return (Brush)Window.Resources["AccentSoft"]; } }
+        private Brush PanelBg { get { return (Brush)Window.Resources["PanelBg"]; } }
+        private Brush SubtleBg { get { return (Brush)Window.Resources["SubtleBg"]; } }
+        private Brush CardBorder { get { return (Brush)Window.Resources["CardBorder"]; } }
+
+        static Geometry FrozenGeometry(string data)
+        {
+            var g = Geometry.Parse(data);
+            g.Freeze();
+            return g;
+        }
         static Brush ColorOf(string value)
         {
             var brush = (SolidColorBrush)new BrushConverter().ConvertFromString(value);
             brush.Freeze();
             return brush;
+        }
+        static LinearGradientBrush GradOf(Point start, Point end, params Tuple<string, double>[] stops)
+        {
+            var g = new LinearGradientBrush { StartPoint = start, EndPoint = end };
+            foreach (var s in stops) g.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(s.Item1), s.Item2));
+            g.Freeze();
+            return g;
+        }
+        static UIElement FolderVector(double size, Brush front, Brush back)
+        {
+            var canvas = new Canvas { Width = 24, Height = 24 };
+            canvas.Children.Add(new System.Windows.Shapes.Path { Data = FolderBackGeom, Fill = back });
+            canvas.Children.Add(new System.Windows.Shapes.Path { Data = FolderFrontGeom, Fill = front });
+            return new Viewbox { Width = size, Height = size, Child = canvas, Stretch = Stretch.Uniform };
         }
         static BitmapImage LoadImage(string name)
         {
@@ -159,20 +220,37 @@ namespace Qiye
         }
         static MenuItem MenuItem(ContextMenu menu, string label, Action action)
         {
-            var item = new MenuItem { Header=label, Padding=new Thickness(7,6,18,6) };
+            var item = new MenuItem { Header=label };
             item.Click += delegate { action(); };
             menu.Items.Add(item);
             return item;
         }
-        static ContextMenu Menu()
+        ContextMenu Menu()
         {
-            return new ContextMenu { FontFamily=UiFont, FontSize=13, Foreground=Ink };
+            var menu = new ContextMenu { FontFamily=UiFont, FontSize=13 };
+            menu.Resources = Window.Resources;
+            return menu;
         }
         static void Popup(Button anchor, ContextMenu menu)
         {
             menu.PlacementTarget = anchor;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             menu.IsOpen = true;
+        }
+        static void ApplyDwm(Window win, bool dark)
+        {
+            var hwnd = new WindowInteropHelper(win).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int round = 2; // DWMWCP_ROUND
+                DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+                int darkVal = dark ? 1 : 0;
+                DwmSetWindowAttribute(hwnd, 20, ref darkVal, sizeof(int));
+                int borderColor = dark ? 0x0046342D : 0x00F0E3D8; // COLORREF 0x00BBGGRR
+                DwmSetWindowAttribute(hwnd, 34, ref borderColor, sizeof(int));
+            }
+            catch { }
         }
 
         internal Desk(Library library)
@@ -181,6 +259,8 @@ namespace Qiye
             modeFile = Path.Combine(library.Profile,"last-view.txt");
             windowFile = Path.Combine(library.Profile,"window.txt");
             sessionFile = Path.Combine(library.Profile,"session.txt");
+            themeFile = Path.Combine(library.Profile,"theme.txt");
+            hotkeyFile = Path.Combine(library.Profile,"hotkey.txt");
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
                 Window = (Window)XamlReader.Load(stream);
             search = Get<TextBox>("Search");
@@ -192,16 +272,24 @@ namespace Qiye
             Window.Icon = LoadImage("brand.png");
             Get<Image>("Logo").Source = Window.Icon;
             WindowChrome.SetWindowChrome(Window, new WindowChrome {
-                CaptionHeight=43, GlassFrameThickness=new Thickness(0), UseAeroCaptionButtons=false,
-                ResizeBorderThickness=new Thickness(5), CornerRadius=new CornerRadius(0) });
-            // Leave the gaps and the unused part of the tab strip as a native title bar.
-            foreach (var name in new[] {"HomeTab","TabList","TreeSwitch","Compact","Pin","LangSwitch","More","Min","Max","Exit"})
+                CaptionHeight=44, GlassFrameThickness=new Thickness(0), UseAeroCaptionButtons=false,
+                ResizeBorderThickness=new Thickness(6), CornerRadius=new CornerRadius(0) });
+            foreach (var name in new[] {"HomeTab","TabList","NewTab","TreeSwitch","Compact","Pin","ThemeSwitch","LangSwitch","More","Min","Max","Exit"})
                 WindowChrome.SetIsHitTestVisibleInChrome(Get<Button>(name),true);
             var area = SystemParameters.WorkArea;
             Window.Width = Math.Min(Window.Width, area.Width - 30);
             Window.Height = Math.Min(Window.Height, area.Height - 22);
             LoadWindowBounds();
             LoadSessionSetting();
+            LoadThemeSetting();
+            LoadHotkeySetting();
+            Window.SourceInitialized += delegate {
+                ApplyDwm(Window, darkTheme);
+                var hwnd = new WindowInteropHelper(Window).Handle;
+                hwndSource = HwndSource.FromHwnd(hwnd);
+                if (hwndSource != null) hwndSource.AddHook(WndProcHook);
+                RegisterCurrentHotkey(false);
+            };
             Window.StateChanged += delegate {
                 bool max = Window.WindowState == WindowState.Maximized;
                 Get<Grid>("Surface").Margin = max ? new Thickness(7) : new Thickness(0);
@@ -226,17 +314,20 @@ namespace Qiye
                 else fullPin = !fullPin;
                 SetPin();
             });
+            Click("ThemeSwitch", delegate { SetTheme(!darkTheme); });
             Click("Compact", ToggleCompact);
             Click("LangSwitch", LanguageMenu);
             Click("More", Options);
             Click("HomeTab", delegate { Select(null); });
+            Click("NewTab", OpenNewTab);
             Click("TabList", TabList);
-            Click("Back", delegate { if (Active != null) Active.Travel(true); });
-            Click("Forward", delegate { if (Active != null) Active.Travel(false); });
-            Click("Up", delegate { if (Active != null) Parent(); });
-            Click("Refresh", delegate { if (Active != null) Active.RefreshView(); });
+            Click("Back", delegate { if (Active != null && !Active.IsBlank) Active.Travel(true); });
+            Click("Forward", delegate { if (Active != null && !Active.IsBlank) Active.Travel(false); });
+            Click("Up", delegate { if (Active != null && !Active.IsBlank) Parent(); });
+            Click("Refresh", delegate { if (Active != null && !Active.IsBlank) Active.RefreshView(); });
             Click("Star", CurrentFavorite);
-            Click("External", delegate { if (Active != null) OpenExternal(Active.Current); });
+            Click("TermBtn", delegate { if (Active != null && !Active.IsBlank) OpenTerminal(Active.Current); });
+            Click("External", delegate { if (Active != null && !Active.IsBlank) OpenExternal(Active.Current); });
             Click("Clear", delegate { search.Clear(); search.Focus(); });
             Click("Add", delegate { Edit(null,null); });
             Click("Export", Export);
@@ -249,25 +340,55 @@ namespace Qiye
                 RenderCards();
                 Get<ScrollViewer>("CardScroll").ScrollToTop();
             };
-            search.GotKeyboardFocus += delegate { Get<Border>("SearchBorder").BorderBrush = Teal; };
-            search.LostKeyboardFocus += delegate { Get<Border>("SearchBorder").BorderBrush = ColorOf("#D6E0E3"); };
+            search.GotKeyboardFocus += delegate { Get<Border>("SearchBorder").BorderBrush = (Brush)Window.Resources["AccentBorder"]; };
+            search.LostKeyboardFocus += delegate { Get<Border>("SearchBorder").BorderBrush = (Brush)Window.Resources["SearchBorder"]; };
             search.KeyDown += delegate(object s, KeyEventArgs e) {
                 if (e.Key == Key.Escape) search.Clear();
-                if (e.Key == Key.Enter && cards.Children.Count != 0)
+                if (e.Key == Key.Enter)
                 {
-                    var f = (Favorite)((FrameworkElement)cards.Children[0]).Tag;
-                    Guard(delegate { Open(f.path); });
-                    e.Handled = true;
+                    string raw = search.Text.Trim();
+                    if (!String.IsNullOrEmpty(raw))
+                    {
+                        try
+                        {
+                            string candidate = Library.Normalize(raw);
+                            if (Directory.Exists(candidate))
+                            {
+                                Guard(delegate { Open(candidate); search.Clear(); });
+                                e.Handled = true;
+                                return;
+                            }
+                        }
+                        catch { }
+                    }
+                    if (cards.Children.Count != 0)
+                    {
+                        var f = (Favorite)((FrameworkElement)cards.Children[0]).Tag;
+                        Guard(delegate { Open(f.path); search.Clear(); });
+                        e.Handled = true;
+                    }
                 }
             };
+            Get<Border>("BreadcrumbSpacer").MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) {
+                BeginEditAddress();
+                e.Handled = true;
+            };
+            address.GotKeyboardFocus += delegate { Get<Border>("AddressCapsule").BorderBrush = (Brush)Window.Resources["AccentBorder"]; };
+            address.LostKeyboardFocus += delegate { EndEditAddress(); };
             address.KeyDown += delegate(object s, KeyEventArgs e) {
-                if (Active == null) return;
-                if (e.Key == Key.Escape) address.Text = Active.Current;
+                if (Active == null || Active.IsBlank) return;
+                if (e.Key == Key.Escape)
+                {
+                    address.Text = Active.Current;
+                    EndEditAddress();
+                    e.Handled = true;
+                }
                 if (e.Key == Key.Enter)
                 {
                     Guard(delegate {
                         string path = Library.Normalize(address.Text);
                         CheckFolder(path);
+                        EndEditAddress();
                         Active.Navigate(path);
                     });
                     e.Handled=true;
@@ -283,7 +404,7 @@ namespace Qiye
             Window.Drop += Drop;
             Window.DragOver += DragOver;
             Window.PreviewMouseDown += delegate(object s, MouseButtonEventArgs e) {
-                if (Active == null || Compact) return;
+                if (Active == null || Active.IsBlank || Compact) return;
                 if (e.ChangedButton == MouseButton.XButton1) { e.Handled = true; Guard(delegate { Active.Travel(true); }); }
                 else if (e.ChangedButton == MouseButton.XButton2) { e.Handled = true; Guard(delegate { Active.Travel(false); }); }
             };
@@ -291,7 +412,7 @@ namespace Qiye
                 if (!Window.IsEnabled) return;
                 var key = e.Key == Key.System ? e.SystemKey : e.Key;
                 if (key==Key.Back && (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase ||
-                                      (Active!=null && Active.HasNativeFocus))) return;
+                                      (Active!=null && !Active.IsBlank && Active.HasNativeFocus))) return;
                 Guard(delegate { e.Handled = Shortcut(key,Keyboard.Modifiers); });
             };
             ComponentDispatcher.ThreadFilterMessage += NativeKeys;
@@ -325,6 +446,8 @@ namespace Qiye
             };
             Window.Closed += delegate {
                 isClosed = true;
+                UnregisterCurrentHotkey();
+                if (hwndSource != null) { hwndSource.RemoveHook(WndProcHook); hwndSource = null; }
                 SaveSidebar();
                 SaveWindowBounds();
                 SaveSession();
@@ -339,11 +462,324 @@ namespace Qiye
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             };
+            ApplyThemeResources(darkTheme);
+            ShellPane.SetProcessTheme(darkTheme);
             ApplyStaticText();
             SetupSidebar();
             RenderFavorites();
             Select(null);
             if (Library.Notice != null) Status(Library.Notice);
+        }
+
+        private IntPtr WndProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == 0x0312 && wParam.ToInt32() == HotkeyId)
+            {
+                handled = true;
+                Window.Dispatcher.BeginInvoke(new Action(ActivateAndOpenNewTab));
+            }
+            return IntPtr.Zero;
+        }
+
+        internal void BringToFront()
+        {
+            var hwnd = new WindowInteropHelper(Window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            if (IsIconic(hwnd) || Window.WindowState == WindowState.Minimized)
+                ShowWindow(hwnd, 9);
+            IntPtr fg = GetForegroundWindow();
+            uint fgPid;
+            uint fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out fgPid) : 0;
+            uint myThread = GetCurrentThreadId();
+            bool attached = false;
+            try
+            {
+                if (fgThread != 0 && fgThread != myThread)
+                    attached = AttachThreadInput(myThread, fgThread, true);
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+                Window.Activate();
+            }
+            finally
+            {
+                if (attached) AttachThreadInput(myThread, fgThread, false);
+            }
+        }
+
+        internal void ActivateAndOpenNewTab()
+        {
+            BringToFront();
+            OpenNewTab();
+        }
+
+        internal void OpenNewTab()
+        {
+            if (Compact) ToggleCompact();
+            if (Active == null || !Active.IsBlank)
+                Select(Insert(null, Pages.Count));
+            search.Clear();
+            search.Focus();
+            search.SelectAll();
+        }
+
+        private void BeginEditAddress()
+        {
+            if (Active == null || Active.IsBlank) return;
+            Show("BreadcrumbHost", false);
+            address.Visibility = Visibility.Visible;
+            address.Text = Active.Current;
+            address.Focus();
+            address.SelectAll();
+        }
+
+        private void EndEditAddress()
+        {
+            Get<Border>("AddressCapsule").BorderBrush = Brushes.Transparent;
+            address.Visibility = Visibility.Collapsed;
+            Show("BreadcrumbHost", true);
+        }
+
+        internal void SetTheme(bool dark)
+        {
+            darkTheme = dark;
+            try { File.WriteAllText(themeFile, dark ? "dark" : "light"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            ShellPane.SetProcessTheme(dark);
+            ApplyThemeResources(dark);
+            ApplyDwm(Window, dark);
+            ApplyStaticText();
+            SetPin();
+            DisplaySidebar();
+            if (computer != null) ReloadFolders();
+            RenderFavorites();
+            foreach (var p in Pages) p.ApplyNativeTheme(dark);
+            UpdateAddress();
+            Status(dark ? I18n.T("status.themeDark") : I18n.T("status.themeLight"));
+        }
+
+        private void LoadThemeSetting()
+        {
+            if (!File.Exists(themeFile)) return;
+            try { darkTheme = String.Equals(File.ReadAllText(themeFile).Trim(), "dark", StringComparison.OrdinalIgnoreCase); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void ApplyThemeResources(bool dark)
+        {
+            var r = Window.Resources;
+            if (!dark)
+            {
+                r["ShellBg"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#EDF2FA",0.0), Tuple.Create("#F2F5FC",0.55), Tuple.Create("#EEF5FA",1.0));
+                r["PanelBg"] = ColorOf("#FFFFFF");
+                r["HostBg"] = ColorOf("#FFFFFF");
+                r["PanelBorder"] = ColorOf("#E2E9F5");
+                r["SubtleBg"] = ColorOf("#F0F4FA");
+                r["HoverBg"] = ColorOf("#E4ECF9");
+                r["PressedBg"] = ColorOf("#D4E2F7");
+                r["CardBg"] = ColorOf("#FFFFFF");
+                r["CardBorder"] = ColorOf("#E6EDF7");
+                r["CardHoverBg"] = ColorOf("#F9FBFF");
+                r["CardHoverBorder"] = ColorOf("#88B0F8");
+                r["Ink"] = ColorOf("#0F172A");
+                r["InkSoft"] = ColorOf("#334155");
+                r["Muted"] = ColorOf("#64748B");
+                r["Accent"] = ColorOf("#2563EB");
+                r["AccentSoft"] = ColorOf("#E3EEFF");
+                r["AccentSoftHover"] = ColorOf("#D4E5FF");
+                r["AccentBorder"] = ColorOf("#3B82F6");
+                r["SearchBg"] = ColorOf("#FFFFFF");
+                r["SearchBorder"] = ColorOf("#DCE5F4");
+                r["ChipBg"] = ColorOf("#EDF2FA");
+                r["Hairline"] = ColorOf("#E8EEF7");
+                r["ScrollThumb"] = ColorOf("#3A64748B");
+                r["ScrollThumbHover"] = ColorOf("#7E64748B");
+                r["MenuBg"] = ColorOf("#FCFDFF");
+                r["MenuBorder"] = ColorOf("#DBE4F3");
+                r["SplitterHover"] = ColorOf("#BDD3F8");
+                r["BrandGrad"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#2563EB",0.0), Tuple.Create("#4F46E5",0.52), Tuple.Create("#06B6D4",1.0));
+                r["BrandGradHover"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#1D4ED8",0.0), Tuple.Create("#4338CA",0.52), Tuple.Create("#0891B2",1.0));
+                r["HeroGlow"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#1C3B82F6",0.0), Tuple.Create("#176366F1",0.45), Tuple.Create("#1406B6D4",0.82), Tuple.Create("#00FFFFFF",1.0));
+            }
+            else
+            {
+                r["ShellBg"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#121318",0.0), Tuple.Create("#151822",0.55), Tuple.Create("#12171D",1.0));
+                r["PanelBg"] = ColorOf("#191B23");
+                r["HostBg"] = ColorOf("#191919");
+                r["PanelBorder"] = ColorOf("#2B3040");
+                r["SubtleBg"] = ColorOf("#232836");
+                r["HoverBg"] = ColorOf("#2D3448");
+                r["PressedBg"] = ColorOf("#384159");
+                r["CardBg"] = ColorOf("#212533");
+                r["CardBorder"] = ColorOf("#2E3447");
+                r["CardHoverBg"] = ColorOf("#282E40");
+                r["CardHoverBorder"] = ColorOf("#60A5FA");
+                r["Ink"] = ColorOf("#F1F5F9");
+                r["InkSoft"] = ColorOf("#CBD5E1");
+                r["Muted"] = ColorOf("#94A3B8");
+                r["Accent"] = ColorOf("#8AB4F8");
+                r["AccentSoft"] = ColorOf("#223456");
+                r["AccentSoftHover"] = ColorOf("#2B426C");
+                r["AccentBorder"] = ColorOf("#60A5FA");
+                r["SearchBg"] = ColorOf("#222634");
+                r["SearchBorder"] = ColorOf("#333B52");
+                r["ChipBg"] = ColorOf("#282E40");
+                r["Hairline"] = ColorOf("#2B3042");
+                r["ScrollThumb"] = ColorOf("#4A94A3B8");
+                r["ScrollThumbHover"] = ColorOf("#8C94A3B8");
+                r["MenuBg"] = ColorOf("#1E222E");
+                r["MenuBorder"] = ColorOf("#343C52");
+                r["SplitterHover"] = ColorOf("#3F5584");
+                r["BrandGrad"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#3B82F6",0.0), Tuple.Create("#6366F1",0.52), Tuple.Create("#22D3EE",1.0));
+                r["BrandGradHover"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#2563EB",0.0), Tuple.Create("#4F46E5",0.52), Tuple.Create("#06B6D4",1.0));
+                r["HeroGlow"] = GradOf(new Point(0,0), new Point(1,1), Tuple.Create("#283B82F6",0.0), Tuple.Create("#246366F1",0.45), Tuple.Create("#1E06B6D4",0.82), Tuple.Create("#001B1E28",1.0));
+            }
+            var themeBtn = Get<Button>("ThemeSwitch");
+            themeBtn.Content = dark ? "\uE706" : "\uE708";
+            themeBtn.ToolTip = dark ? I18n.T("top.themeLightTip") : I18n.T("top.themeDarkTip");
+        }
+
+        private static string NormalizeHotkey(string mode)
+        {
+            if (String.IsNullOrWhiteSpace(mode)) return "win+e";
+            string m = mode.Trim().ToLowerInvariant();
+            if (m == "win+e" || m == "ctrl+e+win+e" || m == "ctrl+e" || m == "alt+e" || m == "ctrl+alt+e" || m == "off") return m;
+            return "win+e";
+        }
+
+        private static string HotkeyLabel(string mode)
+        {
+            if (mode == "ctrl+e+win+e") return "Ctrl+E / Win+E";
+            if (mode == "ctrl+e") return "Ctrl+E";
+            if (mode == "win+e") return "Win+E";
+            if (mode == "alt+e") return "Alt+E";
+            if (mode == "ctrl+alt+e") return "Ctrl+Alt+E";
+            return "";
+        }
+
+        private void LoadHotkeySetting()
+        {
+            if (!File.Exists(hotkeyFile)) return;
+            try { hotkeyMode = NormalizeHotkey(File.ReadAllText(hotkeyFile)); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal void SetGlobalHotkey(string mode)
+        {
+            hotkeyMode = NormalizeHotkey(mode);
+            try { File.WriteAllText(hotkeyFile, hotkeyMode); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            UpdateHotkeyBadge();
+            RegisterCurrentHotkey(true);
+        }
+
+        private void UnregisterCurrentHotkey()
+        {
+            if (hotkeyRegistered)
+            {
+                var hwnd = new WindowInteropHelper(Window).Handle;
+                if (hwnd != IntPtr.Zero) UnregisterHotKey(hwnd, HotkeyId);
+                hotkeyRegistered = false;
+            }
+            if (kbHook != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(kbHook);
+                kbHook = IntPtr.Zero;
+            }
+            winEHeld = false;
+            swallowEUp = false;
+        }
+
+        private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                int msg = wParam.ToInt32();
+                int vk = Marshal.ReadInt32(lParam);
+                bool down = msg == 0x0100 || msg == 0x0104;
+                bool up = msg == 0x0101 || msg == 0x0105;
+                if (up && vk == 0x45 && swallowEUp)
+                {
+                    swallowEUp = false;
+                    winEHeld = false;
+                    return (IntPtr)1;
+                }
+                if (up && (vk == 0x5B || vk == 0x5C)) winEHeld = false;
+                if (down && vk == 0x45)
+                {
+                    bool winDown = (GetAsyncKeyState(0x5B) & 0x8000) != 0 || (GetAsyncKeyState(0x5C) & 0x8000) != 0;
+                    bool otherMod = (GetAsyncKeyState(0x11) & 0x8000) != 0 || (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0x10) & 0x8000) != 0;
+                    if (winDown && !otherMod)
+                    {
+                        if (!winEHeld)
+                        {
+                            winEHeld = true;
+                            swallowEUp = true;
+                            // Send unassigned mask key 0xE8 so releasing Win does not open Start Menu.
+                            keybd_event(0xE8, 0, 0, UIntPtr.Zero);
+                            keybd_event(0xE8, 0, 2, UIntPtr.Zero);
+                            Window.Dispatcher.BeginInvoke(new Action(ActivateAndOpenNewTab));
+                        }
+                        return (IntPtr)1;
+                    }
+                }
+            }
+            return CallNextHookEx(kbHook, nCode, wParam, lParam);
+        }
+
+        private void RegisterCurrentHotkey(bool announce)
+        {
+            UnregisterCurrentHotkey();
+            if (hotkeyMode == "off")
+            {
+                if (announce) Status(I18n.T("status.hotkeyOff"));
+                return;
+            }
+            if (!EnableGlobalHotkey)
+            {
+                if (announce) Status(I18n.F("status.hotkeySet", HotkeyLabel(hotkeyMode)));
+                return;
+            }
+            bool wantWinE = hotkeyMode == "win+e" || hotkeyMode == "ctrl+e+win+e";
+            bool wantReg = hotkeyMode != "win+e";
+            bool okReg = !wantReg;
+            if (wantReg)
+            {
+                var hwnd = new WindowInteropHelper(Window).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    uint mods = 0x4000; // MOD_NOREPEAT
+                    if (hotkeyMode == "ctrl+e" || hotkeyMode == "ctrl+e+win+e") mods |= 0x0002;
+                    else if (hotkeyMode == "alt+e") mods |= 0x0001;
+                    else if (hotkeyMode == "ctrl+alt+e") mods |= 0x0002 | 0x0001;
+                    okReg = RegisterHotKey(hwnd, HotkeyId, mods, 0x45);
+                    hotkeyRegistered = okReg;
+                }
+            }
+            bool okHook = !wantWinE;
+            if (wantWinE)
+            {
+                if (kbHookProc == null) kbHookProc = KeyboardHookCallback;
+                using (var proc = Process.GetCurrentProcess())
+                using (var mod = proc.MainModule)
+                    kbHook = SetWindowsHookEx(13, kbHookProc, GetModuleHandle(mod.ModuleName), 0);
+                okHook = kbHook != IntPtr.Zero;
+            }
+            if (announce)
+            {
+                if (okReg && okHook) Status(I18n.F("status.hotkeySet", HotkeyLabel(hotkeyMode)));
+                else Status(I18n.F("status.hotkeyBusy", HotkeyLabel(hotkeyMode)));
+            }
+        }
+
+        private void UpdateHotkeyBadge()
+        {
+            bool on = hotkeyMode != "off";
+            Show("HotkeyBadge", on);
+            if (on) Get<TextBlock>("HotkeyHint").Text = I18n.F("home.hotkeyHint", HotkeyLabel(hotkeyMode));
         }
 
         internal void SetLanguage(string code)
@@ -364,6 +800,7 @@ namespace Qiye
             Get<TextBlock>("TreeSwitchLabel").Text = I18n.T("top.tree");
             Get<Button>("Compact").ToolTip = I18n.T("top.compactTip");
             Get<TextBlock>("CompactLabel").Text = Compact ? I18n.T("top.expand") : I18n.T("top.compact");
+            Get<Button>("ThemeSwitch").ToolTip = darkTheme ? I18n.T("top.themeLightTip") : I18n.T("top.themeDarkTip");
             Get<Button>("LangSwitch").ToolTip = I18n.T("top.langTip");
             Get<Button>("More").ToolTip = I18n.T("top.moreTip");
             Get<Button>("Min").ToolTip = I18n.T("top.minTip");
@@ -371,12 +808,14 @@ namespace Qiye
             Get<Button>("Exit").ToolTip = I18n.T("top.closeTip");
             Get<Button>("HomeTab").ToolTip = I18n.T("top.homeTip");
             Get<TextBlock>("HomeTabLabel").Text = I18n.T("top.home");
+            Get<Button>("NewTab").ToolTip = I18n.T("top.newTabTip");
             Get<Button>("TabList").ToolTip = I18n.T("top.tabListTip");
             Get<TextBlock>("CompactHint").Text = I18n.T("top.compactHint");
             Get<Button>("Back").ToolTip = I18n.T("nav.backTip");
             Get<Button>("Forward").ToolTip = I18n.T("nav.forwardTip");
             Get<Button>("Up").ToolTip = I18n.T("nav.upTip");
             Get<Button>("Refresh").ToolTip = I18n.T("nav.refreshTip");
+            Get<Button>("TermBtn").ToolTip = I18n.T("menu.openTerminal");
             Get<Button>("External").ToolTip = I18n.T("nav.explorerTip");
             Get<TextBlock>("ExternalLabel").Text = I18n.T("nav.explorer");
             address.ToolTip = I18n.T("nav.addressTip");
@@ -390,6 +829,7 @@ namespace Qiye
             Get<TextBlock>("Hint").Text = I18n.T("home.searchHint");
             Get<TextBlock>("HomeTitle").Text = I18n.T("home.title");
             Get<TextBlock>("ExportLabel").Text = I18n.T("home.export");
+            UpdateHotkeyBadge();
             if (!resetStatus.IsEnabled) Get<TextBlock>("Status").Text = I18n.T("tips.home");
         }
 
@@ -415,8 +855,8 @@ namespace Qiye
             var pin = Get<Button>("Pin");
             pin.ToolTip = Window.Topmost ? I18n.T("top.unpinTip") : I18n.T("top.pinTip");
             pin.Content = Window.Topmost ? "\uE77A" : "\uE718";
-            pin.Background = Window.Topmost ? ColorOf("#BFE3DC") : Brushes.Transparent;
-            pin.Foreground = Window.Topmost ? Teal : Ink;
+            pin.Background = Window.Topmost ? Pale : Brushes.Transparent;
+            pin.Foreground = Window.Topmost ? Teal : InkSoft;
         }
         private void SetCompactView(bool compact)
         {
@@ -426,8 +866,8 @@ namespace Qiye
             Show("Workspace", !Compact);
             Show("CompactHint", Compact);
             Show("Max", !Compact);
-            Get<Border>("TitleBand").Height = Compact ? 37 : 48;
-            WindowChrome.GetWindowChrome(Window).CaptionHeight=Compact ? 32 : 43;
+            Get<Border>("TitleBand").Height = Compact ? 38 : 48;
+            WindowChrome.GetWindowChrome(Window).CaptionHeight=Compact ? 34 : 44;
             Get<TextBlock>("CompactLabel").Text = Compact ? I18n.T("top.expand") : I18n.T("top.compact");
             SetPin();
             Layout();
@@ -448,15 +888,15 @@ namespace Qiye
                 if (normalState == WindowState.Normal)
                     normalBounds = new Rect(Window.Left, Window.Top, Window.ActualWidth, Window.ActualHeight);
                 Window.WindowState = WindowState.Normal;
-                Window.MinHeight=70;
+                Window.MinHeight=76;
                 var area = SystemParameters.WorkArea;
                 Window.Width = Math.Min(1500, area.Width-30);
                 Window.Left = area.Left + (area.Width-Window.Width)/2;
-                Window.Top = area.Top+7;
+                Window.Top = area.Top+8;
             }
             else
             {
-                Window.MinHeight=380;
+                Window.MinHeight=420;
                 Window.Width = normalBounds.Width;
                 Window.Height = normalBounds.Height;
                 Window.Left = normalBounds.Left;
@@ -473,19 +913,23 @@ namespace Qiye
         private void SizeCompact()
         {
             if (Compact && strip.ActualHeight > 0)
-                Window.Height = Get<Border>("TitleBand").ActualHeight + 10 + Math.Min(142,strip.ActualHeight);
+                Window.Height = Get<Border>("TitleBand").ActualHeight + 22 + Math.Min(132,strip.ActualHeight);
         }
         void Layout()
         {
-            bool browsing = Active != null && !Compact;
-            Show("Home", Active == null && !Compact);
+            bool browsing = Active != null && !Active.IsBlank && !Compact;
+            bool showHome = (Active == null || Active.IsBlank) && !Compact;
+            Show("Home", showHome);
             Show("Navigation", browsing);
             Show("Bar", browsing || Compact);
             Show("HostArea", browsing);
             Show("TabList", Pages.Count > 0);
             var home = Get<Button>("HomeTab");
-            home.Background = Active == null ? Brushes.White : Brushes.Transparent;
-            home.Foreground = Active == null ? Teal : Ink;
+            bool onHome = Active == null;
+            home.Background = onHome ? PanelBg : Brushes.Transparent;
+            home.BorderBrush = onHome ? CardBorder : Brushes.Transparent;
+            home.Foreground = onHome ? Ink : InkSoft;
+            Show("HomeTabGlow", onHome);
             foreach (var p in Pages) p.Visibility = p==Active && browsing ? Visibility.Visible : Visibility.Collapsed;
             UpdateAddress();
         }
@@ -511,19 +955,46 @@ namespace Qiye
                 Status(restoreSession ? I18n.T("status.sessionOn") : I18n.T("status.sessionOff"));
             });
             resumeItem.IsChecked = restoreSession;
-            var langRoot = new MenuItem { Header = I18n.T("menu.language"), Padding = new Thickness(7,6,18,6) };
+
+            var themeRoot = new MenuItem { Header = I18n.T("menu.theme") };
+            var lightItem = new MenuItem { Header = I18n.T("menu.themeLight"), IsChecked = !darkTheme };
+            lightItem.Click += delegate { Guard(delegate { SetTheme(false); }); };
+            var darkItem = new MenuItem { Header = I18n.T("menu.themeDark"), IsChecked = darkTheme };
+            darkItem.Click += delegate { Guard(delegate { SetTheme(true); }); };
+            themeRoot.Items.Add(lightItem);
+            themeRoot.Items.Add(darkItem);
+            menu.Items.Add(themeRoot);
+
+            var hkRoot = new MenuItem { Header = I18n.T("menu.hotkey") };
+            foreach (var pair in new[] {
+                Tuple.Create("win+e", "Win+E"),
+                Tuple.Create("ctrl+e+win+e", "Ctrl+E / Win+E"),
+                Tuple.Create("ctrl+e", "Ctrl+E"),
+                Tuple.Create("alt+e", "Alt+E"),
+                Tuple.Create("ctrl+alt+e", "Ctrl+Alt+E"),
+                Tuple.Create("off", I18n.T("menu.hotkeyOff"))
+            })
+            {
+                string mode = pair.Item1;
+                var item = new MenuItem { Header = pair.Item2, IsChecked = hotkeyMode == mode };
+                item.Click += delegate { Guard(delegate { SetGlobalHotkey(mode); }); };
+                hkRoot.Items.Add(item);
+            }
+            menu.Items.Add(hkRoot);
+
+            var langRoot = new MenuItem { Header = I18n.T("menu.language") };
             foreach (var opt in I18n.Supported)
             {
                 string code = opt.Code;
                 var sub = new MenuItem {
                     Header = opt.NativeName,
-                    Padding = new Thickness(7,6,18,6),
                     IsChecked = String.Equals(I18n.Current, code, StringComparison.OrdinalIgnoreCase)
                 };
                 sub.Click += delegate { Guard(delegate { SetLanguage(code); }); };
                 langRoot.Items.Add(sub);
             }
             menu.Items.Add(langRoot);
+
             menu.Items.Add(new Separator());
             MenuItem(menu, I18n.T("menu.exportJson"), delegate { Guard(Export); });
             MenuItem(menu, I18n.T("menu.importJson"), delegate { Guard(Import); });
@@ -660,12 +1131,14 @@ namespace Qiye
             if (sessionPendingRestore && restoreSession) return;
             try
             {
+                var realPages = Pages.Where(p => !p.IsBlank).ToList();
+                int activeIdx = Active != null && !Active.IsBlank ? realPages.IndexOf(Active) : -1;
                 var lines = new List<string>();
                 lines.Add(restoreSession ? "auto" : "off");
-                lines.Add(Active == null ? "-1" : Pages.IndexOf(Active).ToString());
+                lines.Add(activeIdx.ToString());
                 if (restoreSession)
                 {
-                    foreach (var p in Pages) lines.Add(p.Current);
+                    foreach (var p in realPages) lines.Add(p.Current);
                 }
                 File.WriteAllLines(sessionFile, lines);
             }

@@ -60,6 +60,7 @@ namespace Qiye
     {
         [DllImport("shell32.dll")]
         private static extern int SHGetNameFromIDList(IntPtr pidl, uint mode, out IntPtr result);
+        internal Action ViewCreated;
         internal Action<string> Completed;
         internal Action Failed;
 
@@ -75,7 +76,11 @@ namespace Qiye
         {
             return String.IsNullOrEmpty(PathOf(pidl)) ? unchecked((int)0x80070005) : 0;
         }
-        public int OnViewCreated(IntPtr view) { return 0; }
+        public int OnViewCreated(IntPtr view)
+        {
+            if (ViewCreated != null) ViewCreated();
+            return 0;
+        }
         public int OnNavigationComplete(IntPtr pidl)
         {
             var value = PathOf(pidl);
@@ -99,11 +104,74 @@ namespace Qiye
         [DllImport("user32.dll")] static extern IntPtr GetFocus();
         [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
         [DllImport("user32.dll")] static extern bool IsChild(IntPtr parent, IntPtr child);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lParam);
+        delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+        [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+        [DllImport("user32.dll", EntryPoint="SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr val);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
         [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
         static extern int SHParseDisplayName(string name, IntPtr context, out IntPtr id, uint flags, IntPtr attrs);
+        [DllImport("uxtheme.dll", EntryPoint="#135")] static extern int SetPreferredAppMode(int mode);
+        [DllImport("uxtheme.dll", EntryPoint="#133")] static extern bool AllowDarkModeForWindow(IntPtr hwnd, bool allow);
+        [DllImport("uxtheme.dll", EntryPoint="#136")] static extern void FlushMenuThemes();
+        [DllImport("uxtheme.dll", CharSet=CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string subApp, string subId);
+
+        internal static bool ProcessDark { get; private set; }
+
+        internal static void SetProcessTheme(bool dark)
+        {
+            ProcessDark = dark;
+            try
+            {
+                SetPreferredAppMode(dark ? 2 : 3); // 2 = ForceDark, 3 = ForceLight
+                FlushMenuThemes();
+            }
+            catch { }
+        }
+
+        private static void StyleNativeWindow(IntPtr hwnd, bool dark)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                long st = GetWindowLongPtr(hwnd, -16).ToInt64();
+                long cleanSt = st & ~(0x00800000L | 0x00400000L); // Strip WS_BORDER | WS_DLGFRAME
+                if (cleanSt != st) SetWindowLongPtr(hwnd, -16, new IntPtr(cleanSt));
+
+                long ex = GetWindowLongPtr(hwnd, -20).ToInt64();
+                long cleanEx = ex & ~(0x00000200L | 0x00020000L | 0x00000100L); // Strip WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_WINDOWEDGE
+                if (cleanEx != ex) SetWindowLongPtr(hwnd, -20, new IntPtr(cleanEx));
+
+                var sb = new StringBuilder(64);
+                GetClassName(hwnd, sb, sb.Capacity);
+                string cls = sb.ToString();
+                AllowDarkModeForWindow(hwnd, dark);
+                if (cls == "DirectUIHWND" || cls == "SysListView32" || cls == "SysHeader32" || cls == "ItemsView")
+                    SetWindowTheme(hwnd, dark ? "DarkMode_ItemsView" : "ItemsView", null);
+                else
+                    SetWindowTheme(hwnd, dark ? "DarkMode_Explorer" : "Explorer", null);
+
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0027); // NOMOVE|NOSIZE|NOZORDER|FRAMECHANGED
+                SendMessage(hwnd, 0x031A, IntPtr.Zero, IntPtr.Zero); // WM_THEMECHANGED
+            }
+            catch { }
+        }
+
+        private void StyleSubtree()
+        {
+            if (parent == IntPtr.Zero) return;
+            bool dark = ProcessDark;
+            StyleNativeWindow(parent, dark);
+            EnumChildWindows(parent, delegate(IntPtr child, IntPtr lp) {
+                StyleNativeWindow(child, dark);
+                return true;
+            }, IntPtr.Zero);
+        }
 
         internal string Current;
         internal bool Ready;
+        internal bool IsBlank { get { return String.IsNullOrEmpty(Current); } }
         internal Action Changed;
         internal Action<string> Fault;
         private IntPtr parent;
@@ -112,6 +180,7 @@ namespace Qiye
         private uint cookie;
         private bool subscribed;
         private bool initialized;
+        private bool renderedDark;
         private enum Navigation { Visit, Back, Forward, ParentFallback }
         private Navigation pending;
         private int backDepth;
@@ -133,22 +202,33 @@ namespace Qiye
 
         private void Start()
         {
-            if (parent == IntPtr.Zero || browser != null) return;
+            if (parent == IntPtr.Zero || browser != null || IsBlank) return;
             try
             {
+                renderedDark = ProcessDark;
+                SetProcessTheme(renderedDark);
+                StyleNativeWindow(parent, renderedDark);
                 var type = Type.GetTypeFromCLSID(new Guid("71F96385-DDD6-48D3-A0C1-AE06E8B055FB"));
                 browser = (IExplorerBrowser)Activator.CreateInstance(type);
+                // EBO_NOBORDER (0x40) MUST be set BEFORE Initialize() to avoid native black border frame.
+                browser.SetOptions(0x40);
                 RectNative rect;
                 GetClientRect(parent, out rect);
                 var settings = new FolderSettings { Mode=4, Flags=0x200001 };
                 browser.Initialize(parent, ref rect, ref settings);
                 initialized = true;
-                browser.SetOptions(0x40); // EBO_NOBORDER
                 browser.SetPropertyBag("QiyeFolders");
+                StyleSubtree();
                 sink = new NavigationSink();
+                sink.ViewCreated = delegate {
+                    Dispatcher.BeginInvoke(new Action(delegate {
+                        if (parent != IntPtr.Zero) StyleSubtree();
+                    }));
+                };
                 sink.Completed = delegate(string path) {
                     Dispatcher.BeginInvoke(new Action(delegate {
                         if (parent == IntPtr.Zero) return;
+                        StyleSubtree();
                         // Explorer reports success even at the start of the travel log.
                         // Count completed visits only, and avoid bouncing back into a child
                         // after Backspace moved up from a freshly opened folder.
@@ -178,6 +258,34 @@ namespace Qiye
             catch (Exception ex) { Report(ex.Message); }
         }
 
+        internal void ApplyNativeTheme(bool dark)
+        {
+            if (parent == IntPtr.Zero || browser == null || IsBlank) return;
+            if (renderedDark == dark) { StyleSubtree(); return; }
+            // DirectUIHWND latches its light/dark palette at creation time; recreate cleanly in-place.
+            ReleaseBrowser();
+            Ready = false;
+            backDepth = 0;
+            forwardDepth = 0;
+            pending = Navigation.Visit;
+            Start();
+        }
+
+        private void ReleaseBrowser()
+        {
+            if (browser == null) return;
+            if (sink != null) { sink.ViewCreated = null; sink.Completed = null; sink.Failed = null; }
+            if (subscribed) { try { browser.Unadvise(cookie); } catch (COMException) { } }
+            subscribed = false;
+            if (initialized)
+            {
+                initialized = false;
+                try { browser.Destroy(); } catch (COMException) { }
+            }
+            Marshal.ReleaseComObject(browser);
+            browser = null;
+        }
+
         private void Report(string message)
         {
             Dispatcher.BeginInvoke(new Action(delegate {
@@ -192,7 +300,12 @@ namespace Qiye
 
         private void Navigate(string path, Navigation mode)
         {
-            if (browser == null) { Current = path; return; }
+            if (browser == null)
+            {
+                Current = path;
+                if (parent != IntPtr.Zero && !IsBlank) Start();
+                return;
+            }
             pending = mode;
             IntPtr id;
             try
@@ -294,19 +407,7 @@ namespace Qiye
         {
             parent = IntPtr.Zero;
             Ready = false;
-            if (browser != null)
-            {
-                if (sink != null) { sink.Completed = null; sink.Failed = null; }
-                if (subscribed) { try { browser.Unadvise(cookie); } catch (COMException) { } }
-                subscribed = false;
-                if (initialized)
-                {
-                    initialized = false;
-                    try { browser.Destroy(); } catch (COMException) { }
-                }
-                Marshal.ReleaseComObject(browser);
-                browser = null;
-            }
+            ReleaseBrowser();
             DestroyWindow(hwnd.Handle);
         }
     }

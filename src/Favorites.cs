@@ -15,26 +15,71 @@ namespace Qiye
         private Point dragPoint;
         private Favorite dragCandidate;
 
+        // 6 curated Aurora jewel palettes: { lightBg, lightFront, lightBack, darkBg, darkFront, darkBack }
+        private static readonly string[][] CardTones = new[] {
+            new[] { "#E7F0FF", "#2563EB", "#93B7FA", "#1B2A4A", "#60A5FA", "#3B66A8" }, // Sapphire
+            new[] { "#EEEBFF", "#6366F1", "#A5B4FC", "#262148", "#818CF8", "#4E52A8" }, // Indigo
+            new[] { "#DFF6F2", "#0D9488", "#5EEAD4", "#123233", "#2DD4BF", "#1E746C" }, // Aurora Teal
+            new[] { "#E0F2FE", "#0284C7", "#7DD3FC", "#132D42", "#38BDF8", "#236B94" }, // Sky Cyan
+            new[] { "#FEF2D8", "#D97706", "#FCD34D", "#3B2B15", "#FBBF24", "#9A6B1D" }, // Warm Amber
+            new[] { "#FCE7F3", "#DB2777", "#F9A8D4", "#3B1C31", "#F472B6", "#9A3A6D" }  // Rose Berry
+        };
+
+        private static int ToneIndex(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return 0;
+            uint h = 2166136261u;
+            string s = path.ToUpperInvariant();
+            for (int i = 0; i < s.Length; i++) h = (h ^ s[i]) * 16777619u;
+            return (int)(h % (uint)CardTones.Length);
+        }
+
+        private static string DriveTag(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return "";
+            if (path.StartsWith(@"\\")) return "NET";
+            if (path.Length >= 2 && path[1] == ':') return path.Substring(0, 2).ToUpperInvariant();
+            return "";
+        }
+
+        private UIElement FolderBadge(string path, double boxSize, double iconSize, double radius)
+        {
+            var t = CardTones[ToneIndex(path)];
+            int offset = darkTheme ? 3 : 0;
+            var badge = new Border {
+                Width = boxSize, Height = boxSize,
+                CornerRadius = new CornerRadius(radius),
+                Background = ColorOf(t[offset]),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            badge.Child = FolderVector(iconSize, ColorOf(t[offset + 1]), ColorOf(t[offset + 2]));
+            return badge;
+        }
+
         private void RenderFavorites()
         {
             RenderCards();
             strip.Children.Clear();
             foreach (var f in Library.Items)
             {
-                var line = new StackPanel { Orientation=Orientation.Horizontal };
-                line.Children.Add(new Image { Source=folder, Width=16,Height=16,Margin=new Thickness(0,0,4,0) });
-                var label = Label(f.name,12,Ink);
-                label.MaxWidth=150;
+                var t = CardTones[ToneIndex(f.path)];
+                int offset = darkTheme ? 3 : 0;
+                var line = new StackPanel { Orientation=Orientation.Horizontal, VerticalAlignment=VerticalAlignment.Center };
+                var glyph = FolderVector(14, ColorOf(t[offset + 1]), ColorOf(t[offset + 2]));
+                if (glyph is FrameworkElement) ((FrameworkElement)glyph).Margin = new Thickness(0,0,6,0);
+                line.Children.Add(glyph);
+                var label = Label(f.name, 12, Ink);
+                label.MaxWidth = 152;
+                label.FontWeight = FontWeights.Medium;
                 line.Children.Add(label);
-                var b = Make("Quiet",line, delegate { Use(f); },f.name+"\n"+f.path);
-                b.Padding=new Thickness(4,4,4,4);
-                b.Height=30;
-                BindDrag(b,f);
+                var b = Make("Chip", line, delegate { Use(f); }, f.name + "\n" + f.path);
+                BindDrag(b, f);
                 strip.Children.Add(b);
             }
-            var add=Make("Glyph","\uE710",delegate { Edit(null,null); },I18n.T("home.add"));
-            add.Width=31;
-            add.Height=30;
+            var add = Make("Glyph", "\uE710", delegate { Edit(null,null); }, I18n.T("home.add"));
+            add.Width = 29;
+            add.Height = 29;
+            add.Margin = new Thickness(0,0,0,5);
             strip.Children.Add(add);
             UpdateAddress();
             RenderTabs();
@@ -55,8 +100,8 @@ namespace Qiye
         {
             double width = cards.ActualWidth;
             if (width <= 0) return;
-            int columns = width < 480 ? 1 : width < 780 ? 2 : width < 1340 ? 3 : 4;
-            cards.ItemWidth = Math.Floor(width/columns);
+            int columns = width < 500 ? 1 : width < 820 ? 2 : width < 1340 ? 3 : 4;
+            cards.ItemWidth = Math.Floor(width / columns);
         }
         private void RenderCards()
         {
@@ -66,34 +111,74 @@ namespace Qiye
             {
                 string full = f.name+" "+f.path;
                 if (keywords.Any(term=>full.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0)) continue;
-                var panel = new DockPanel { Margin=new Thickness(15,0,37,0), LastChildFill=true };
-                var icon = new Image {Source=folder,Width=37,Height=37,Margin=new Thickness(0,0,13,0)};
-                DockPanel.SetDock(icon,Dock.Left);
-                panel.Children.Add(icon);
-                var text = new StackPanel {VerticalAlignment=VerticalAlignment.Center};
-                var title=Label(f.name,15,Ink);
-                title.FontWeight=FontWeights.SemiBold;
-                text.Children.Add(title);
-                var line=Label(f.path,12,Muted);
-                line.Margin=new Thickness(0,4,0,0);
+                var panel = new DockPanel { Margin=new Thickness(14,0,40,0), LastChildFill=true };
+                var badge = (FrameworkElement)FolderBadge(f.path, 42, 22, 11);
+                badge.Margin = new Thickness(0,0,13,0);
+                DockPanel.SetDock(badge, Dock.Left);
+                panel.Children.Add(badge);
+
+                var text = new StackPanel { VerticalAlignment=VerticalAlignment.Center };
+                var titleRow = new DockPanel { LastChildFill=true };
+                string drive = DriveTag(f.path);
+                if (!String.IsNullOrEmpty(drive))
+                {
+                    var pill = new Border {
+                        Background = (Brush)Window.Resources["ChipBg"],
+                        CornerRadius = new CornerRadius(5),
+                        Padding = new Thickness(5,1,5,1),
+                        Margin = new Thickness(7,0,0,0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    pill.Child = new TextBlock { Text=drive, FontSize=10.5, FontWeight=FontWeights.SemiBold, Foreground=Muted };
+                    DockPanel.SetDock(pill, Dock.Right);
+                    titleRow.Children.Add(pill);
+                }
+                var title = Label(f.name, 14.5, Ink);
+                title.FontWeight = FontWeights.SemiBold;
+                titleRow.Children.Add(title);
+                text.Children.Add(titleRow);
+
+                var line = Label(f.path, 11.5, Muted);
+                line.Margin = new Thickness(0,4,0,0);
                 text.Children.Add(line);
                 panel.Children.Add(text);
-                var b = Make("Card",panel,delegate { Use(f); },f.name+"\n"+f.path);
-                BindDrag(b,f);
-                var cell=new Grid {Tag=f,Height=74,Margin=new Thickness(6,6,6,6)};
+
+                var b = Make("Card", panel, delegate { Use(f); }, f.name + "\n" + f.path);
+                BindDrag(b, f);
+
+                var cell = new Grid { Tag=f, Height=78, Margin=new Thickness(6,6,6,6) };
                 cell.Children.Add(b);
-                var more=new Button {Style=(Style)Window.Resources["Glyph"],Content="\uE712",
-                    Width=25,Height=28,Foreground=Muted,Margin=new Thickness(0,0,9,0),
-                    HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,
-                    ToolTip=I18n.T("menu.manageFavTip"), IsTabStop=false};
-                more.Click+=delegate { Popup(more,Actions(f)); };
-                cell.Children.Add(more);
+
+                var quickBar = new StackPanel {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0,0,8,0)
+                };
+                var favCopy = f;
+                var termQuick = new Button {
+                    Style = (Style)Window.Resources["Glyph"], Content = "\uE756",
+                    Width = 26, Height = 26, FontSize = 11.5, Foreground = Muted,
+                    ToolTip = I18n.T("menu.openTerminal"), IsTabStop = false, Visibility = Visibility.Collapsed
+                };
+                termQuick.Click += delegate { Guard(delegate { OpenTerminal(favCopy.path); }); };
+                var more = new Button {
+                    Style = (Style)Window.Resources["Glyph"], Content = "\uE712",
+                    Width = 26, Height = 26, FontSize = 13, Foreground = Muted, Opacity = 0.55,
+                    ToolTip = I18n.T("menu.manageFavTip"), IsTabStop = false
+                };
+                more.Click += delegate { Popup(more, Actions(favCopy)); };
+                quickBar.Children.Add(termQuick);
+                quickBar.Children.Add(more);
+                cell.MouseEnter += delegate { termQuick.Visibility = Visibility.Visible; more.Opacity = 1.0; panel.Margin = new Thickness(14,0,66,0); };
+                cell.MouseLeave += delegate { termQuick.Visibility = Visibility.Collapsed; more.Opacity = 0.55; panel.Margin = new Thickness(14,0,40,0); };
+                cell.Children.Add(quickBar);
                 cards.Children.Add(cell);
             }
-            int count=cards.Children.Count;
+            int count = cards.Children.Count;
             Get<TextBlock>("Count").Text = keywords.Length==0 ? count.ToString() : count+" / "+Library.Items.Count;
-            Get<TextBlock>("Empty").Text=keywords.Length==0 ? I18n.T("home.empty") : I18n.T("home.noMatch");
-            Show("Empty",count==0);
+            Get<TextBlock>("Empty").Text = keywords.Length==0 ? I18n.T("home.empty") : I18n.T("home.noMatch");
+            Show("Empty", count==0);
             SizeCards();
         }
 
@@ -202,32 +287,49 @@ namespace Qiye
         }
         private void CurrentFavorite()
         {
-            if (Active==null) { Edit(null,null); return; }
+            if (Active==null || Active.IsBlank) { Edit(null,null); return; }
             var f=Library.Find(Active.Current);
             Edit(f,Active.Current);
         }
 
-        private TextBox Field()
+        private Border InputWrap(TextBox tb)
         {
-            return new TextBox {Height=37,Padding=new Thickness(8,3,8,3),BorderBrush=ColorOf("#C5D4D7"),
-                VerticalContentAlignment=VerticalAlignment.Center,BorderThickness=new Thickness(1),
-                FontSize=14,Background=Brushes.White};
+            tb.Height = 36;
+            tb.Padding = new Thickness(10,0,10,0);
+            tb.FontSize = 13.5;
+            tb.Foreground = Ink;
+            var border = new Border {
+                Background = PanelBg,
+                BorderBrush = CardBorder,
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(9),
+                Child = tb
+            };
+            tb.GotKeyboardFocus += delegate { border.BorderBrush = (Brush)Window.Resources["AccentBorder"]; };
+            tb.LostKeyboardFocus += delegate { border.BorderBrush = CardBorder; };
+            return border;
         }
         private void Edit(Favorite current,string initial)
         {
-            var editor=new Window {Title=current==null ? I18n.T("dlg.addTitle") : I18n.T("dlg.editTitle"),Width=520,
-                SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,
-                Owner=Window,WindowStartupLocation=Compact ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
-                FontFamily=Window.FontFamily,FontSize=14,Background=ColorOf("#F7F9FA"), Icon=Window.Icon };
-            var stack=new StackPanel {Margin=new Thickness(24,21,24,22)};
+            var editor=new Window {
+                Title = current==null ? I18n.T("dlg.addTitle") : I18n.T("dlg.editTitle"),
+                Width = 530, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false, Owner = Window,
+                WindowStartupLocation = Compact ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
+                FontFamily = Window.FontFamily, FontSize = 14,
+                Background = (Brush)Window.Resources["ShellBg"], Foreground = Ink, Icon = Window.Icon
+            };
+            editor.Resources = Window.Resources;
+            editor.SourceInitialized += delegate { ApplyDwm(editor, darkTheme); };
+            var stack=new StackPanel { Margin=new Thickness(24,22,24,22) };
             editor.Content=stack;
-            var editPath=Field();
-            var editName=Field();
+            var editPath=new TextBox();
+            var editName=new TextBox();
             editPath.Text=current==null ? initial ?? "" : current.path;
             editName.Text=current==null ? (initial==null ? "" : Library.ShortName(initial)) : current.name;
-            stack.Children.Add(Label(I18n.T("dlg.folderPath"),13,Muted));
-            var row=new DockPanel {Margin=new Thickness(0,7,0,17)};
-            var pick=Make("Quiet",I18n.T("dlg.browse"),delegate {
+            stack.Children.Add(Label(I18n.T("dlg.folderPath"), 12.5, Muted));
+            var row=new DockPanel { Margin=new Thickness(0,7,0,16) };
+            var pick=Make("Quiet", I18n.T("dlg.browse"), delegate {
                 using (var picker=new System.Windows.Forms.FolderBrowserDialog())
                 {
                     picker.Description=I18n.T("dlg.browseDesc");
@@ -240,27 +342,30 @@ namespace Qiye
                         editPath.Text=picker.SelectedPath;
                     }
                 }
-            },I18n.T("dlg.browseTip"));
-            pick.Background=ColorOf("#E5EDEF");
-            pick.Margin=new Thickness(8,0,0,0);
-            pick.Width=84;
-            DockPanel.SetDock(pick,Dock.Right);
+            }, I18n.T("dlg.browseTip"));
+            pick.Background = SubtleBg;
+            pick.Margin = new Thickness(8,0,0,0);
+            pick.MinWidth = 86;
+            pick.Height = 38;
+            DockPanel.SetDock(pick, Dock.Right);
             row.Children.Add(pick);
-            row.Children.Add(editPath);
+            row.Children.Add(InputWrap(editPath));
             stack.Children.Add(row);
-            stack.Children.Add(Label(I18n.T("dlg.favName"),13,Muted));
-            editName.Margin=new Thickness(0,7,0,0);
-            stack.Children.Add(editName);
-            var warning=Label("",12,ColorOf("#AA461D"));
+            stack.Children.Add(Label(I18n.T("dlg.favName"), 12.5, Muted));
+            var nameWrap = InputWrap(editName);
+            nameWrap.Margin = new Thickness(0,7,0,0);
+            stack.Children.Add(nameWrap);
+            var warning=Label("", 12, ColorOf("#EF4444"));
             warning.Margin=new Thickness(0,8,0,8);
             warning.Height=19;
             stack.Children.Add(warning);
-            var controls=new StackPanel {Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right};
-            var cancel=Make("Quiet",I18n.T("dlg.cancel"),delegate { editor.DialogResult=false; },null);
+            var controls=new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right };
+            var cancel=Make("Quiet", I18n.T("dlg.cancel"), delegate { editor.DialogResult=false; }, null);
             cancel.IsCancel=true;
-            cancel.MinWidth=76;
+            cancel.MinWidth=80;
+            cancel.Height=36;
             controls.Children.Add(cancel);
-            var save=Make("Primary",I18n.T("dlg.save"),delegate {
+            var save=Make("Primary", I18n.T("dlg.save"), delegate {
                 try
                 {
                     var path=Library.Normalize(editPath.Text);
@@ -278,10 +383,11 @@ namespace Qiye
                     editor.DialogResult=true;
                 }
                 catch (Exception ex) { warning.Text=ex.Message; }
-            },null);
+            }, null);
             save.IsDefault=true;
-            save.MinWidth=90;
-            save.Margin=new Thickness(9,0,0,0);
+            save.MinWidth=96;
+            save.Height=36;
+            save.Margin=new Thickness(10,0,0,0);
             controls.Children.Add(save);
             stack.Children.Add(controls);
             editor.Loaded+=delegate {

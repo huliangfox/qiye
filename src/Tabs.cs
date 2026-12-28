@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
@@ -39,6 +40,7 @@ namespace Qiye
         }
         private string Caption(ShellPane page)
         {
+            if (page.IsBlank) return I18n.T("top.newTab");
             var item=Library.Find(page.Current);
             return item==null ? Library.ShortName(page.Current) : item.name;
         }
@@ -58,10 +60,22 @@ namespace Qiye
             Restore(session.ToList(), selected<0);
         }
 
+        internal void FillBlankTab(ShellPane blank, string path)
+        {
+            CheckFolder(path);
+            blank.Navigate(path);
+            Select(blank);
+        }
+
         internal void Open(string path)
         {
             CheckFolder(path);
-            var found=Pages.FirstOrDefault(p=>Library.Same(p.Current,path));
+            if (Active != null && Active.IsBlank)
+            {
+                FillBlankTab(Active, path);
+                return;
+            }
+            var found=Pages.FirstOrDefault(p=>!p.IsBlank && Library.Same(p.Current,path));
             Select(found ?? Insert(path, Pages.Count));
         }
         private ShellPane Insert(string path, int index)
@@ -77,7 +91,7 @@ namespace Qiye
                 if (!page.Ready)
                 {
                     CloseRange(Pages.IndexOf(page),1,null,false);
-                    if (MessageBox.Show(Window,I18n.F("dlg.shellUnavailable",reason),
+                    if (!page.IsBlank && MessageBox.Show(Window,I18n.F("dlg.shellUnavailable",reason),
                         I18n.T("app.shortName"),MessageBoxButton.YesNo,MessageBoxImage.Information)==MessageBoxResult.Yes)
                         Guard(delegate { OpenExternal(page.Current); });
                 }
@@ -99,10 +113,14 @@ namespace Qiye
             if (removed.Count==0) return;
             if (remember)
             {
-                closed.Add(removed.Select(p=>new ClosedTab {
+                var recordable=removed.Where(p=>!p.IsBlank).Select(p=>new ClosedTab {
                     Path=p.Current, Index=Pages.IndexOf(p), Selected=p==Active
-                }).ToList());
-                if (closed.Count>20) closed.RemoveAt(0);
+                }).ToList();
+                if (recordable.Count>0)
+                {
+                    closed.Add(recordable);
+                    if (closed.Count>20) closed.RemoveAt(0);
+                }
             }
             bool activeRemoved=removed.Contains(Active);
             foreach (var page in removed)
@@ -155,15 +173,84 @@ namespace Qiye
             Layout();
             RenderTabs();
         }
+
+        private void BuildBreadcrumbs(string path)
+        {
+            var bar = Get<StackPanel>("BreadcrumbBar");
+            bar.Children.Clear();
+            if (String.IsNullOrEmpty(path)) return;
+            var segs = new List<Tuple<string, string>>();
+            string root = Path.GetPathRoot(path);
+            if (!String.IsNullOrEmpty(root))
+            {
+                string rootLabel = root.TrimEnd('\\');
+                segs.Add(Tuple.Create(String.IsNullOrEmpty(rootLabel) ? root : rootLabel, root));
+                string tail = path.Substring(root.Length);
+                string acc = root;
+                foreach (string part in tail.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    acc = Path.Combine(acc, part);
+                    segs.Add(Tuple.Create(part, acc));
+                }
+            }
+            else
+            {
+                segs.Add(Tuple.Create(path, path));
+            }
+
+            int startIdx = 0;
+            bool truncated = segs.Count > 5;
+            if (truncated) startIdx = segs.Count - 4;
+
+            if (truncated)
+            {
+                AddCrumbButton(bar, segs[0].Item1, segs[0].Item2, false);
+                AddCrumbChevron(bar);
+                string skippedParent = segs[startIdx - 1].Item2;
+                var dots = Make("Crumb", "…", delegate { Active.Navigate(skippedParent); }, skippedParent);
+                dots.Foreground = Muted;
+                bar.Children.Add(dots);
+                AddCrumbChevron(bar);
+            }
+            for (int i = startIdx; i < segs.Count; i++)
+            {
+                if (i > startIdx) AddCrumbChevron(bar);
+                AddCrumbButton(bar, segs[i].Item1, segs[i].Item2, i == segs.Count - 1);
+            }
+        }
+
+        private void AddCrumbButton(StackPanel bar, string text, string targetPath, bool isLast)
+        {
+            var label = Label(text, 12.5, isLast ? Ink : InkSoft);
+            label.FontWeight = isLast ? FontWeights.SemiBold : FontWeights.Normal;
+            label.MaxWidth = 180;
+            var btn = Make("Crumb", label, delegate {
+                if (Active != null && !Active.IsBlank && !Library.Same(Active.Current, targetPath))
+                    Active.Navigate(targetPath);
+            }, targetPath);
+            bar.Children.Add(btn);
+        }
+
+        private void AddCrumbChevron(StackPanel bar)
+        {
+            bar.Children.Add(new TextBlock {
+                FontFamily = IconFont, Text = "\uE76C", FontSize = 8.5,
+                Foreground = Muted, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(1, 1, 1, 0)
+            });
+        }
+
         private void UpdateAddress()
         {
             FollowFolder();
             if (Active==null) { Window.Title=I18n.T("app.title"); return; }
+            if (Active.IsBlank) { Window.Title=I18n.T("top.newTab")+"  ·  "+I18n.T("app.shortName"); return; }
             Window.Title=Caption(Active)+"  ·  "+I18n.T("app.shortName");
             address.Text=Active.Current;
+            BuildBreadcrumbs(Active.Current);
             var star=Get<Button>("Star");
             bool saved=Library.Find(Active.Current)!=null;
-            star.Foreground=saved ? ColorOf("#DA901B") : Ink;
+            star.Foreground=saved ? ColorOf("#F59E0B") : InkSoft;
             star.Content=saved ? "\uE735" : "\uE734";
             star.ToolTip=saved ? I18n.T("nav.starEditTip") : I18n.T("nav.starAddTip");
             Get<Button>("Back").IsEnabled=Active.CanGoBack;
@@ -172,6 +259,7 @@ namespace Qiye
         }
         private void Parent()
         {
+            if (Active == null || Active.IsBlank) return;
             var parent=Directory.GetParent(Active.Current);
             if (parent!=null) Active.Navigate(parent.FullName);
         }
@@ -179,21 +267,24 @@ namespace Qiye
         {
             var menu=Menu();
             int index=Pages.IndexOf(page);
-            var favorite=Library.Find(page.Current);
-            var add=MenuItem(menu, favorite==null ? I18n.T("menu.addFavorite") : I18n.T("menu.editFavorite"),
-                delegate { Guard(delegate { Edit(Library.Find(page.Current),page.Current); }); });
-            if (page==Active) add.InputGestureText="Ctrl+D";
-            var copy=MenuItem(menu,I18n.T("menu.copyFolderPath"),delegate { Guard(delegate { CopyPath(page.Current); }); });
-            if (page==Active) copy.InputGestureText="Ctrl+Shift+C";
-            MenuItem(menu,I18n.T("menu.openExternal"),delegate { Guard(delegate { OpenExternal(page.Current); }); });
-            MenuItem(menu,I18n.T("menu.openTerminal"),delegate { Guard(delegate { OpenTerminal(page.Current); }); });
-            MenuItem(menu,I18n.T("menu.duplicateTab"),delegate {
-                Guard(delegate {
-                    CheckFolder(page.Current);
-                    Select(Insert(page.Current, Pages.IndexOf(page)+1));
+            if (!page.IsBlank)
+            {
+                var favorite=Library.Find(page.Current);
+                var add=MenuItem(menu, favorite==null ? I18n.T("menu.addFavorite") : I18n.T("menu.editFavorite"),
+                    delegate { Guard(delegate { Edit(Library.Find(page.Current),page.Current); }); });
+                if (page==Active) add.InputGestureText="Ctrl+D";
+                var copy=MenuItem(menu,I18n.T("menu.copyFolderPath"),delegate { Guard(delegate { CopyPath(page.Current); }); });
+                if (page==Active) copy.InputGestureText="Ctrl+Shift+C";
+                MenuItem(menu,I18n.T("menu.openExternal"),delegate { Guard(delegate { OpenExternal(page.Current); }); });
+                MenuItem(menu,I18n.T("menu.openTerminal"),delegate { Guard(delegate { OpenTerminal(page.Current); }); });
+                MenuItem(menu,I18n.T("menu.duplicateTab"),delegate {
+                    Guard(delegate {
+                        CheckFolder(page.Current);
+                        Select(Insert(page.Current, Pages.IndexOf(page)+1));
+                    });
                 });
-            });
-            menu.Items.Add(new Separator());
+                menu.Items.Add(new Separator());
+            }
             var close=MenuItem(menu,I18n.T("menu.closeTab"),delegate { Guard(delegate { ClosePage(page); }); });
             if (page==Active) close.InputGestureText="Ctrl+W";
             MenuItem(menu,I18n.T("menu.closeLeft"),delegate {
@@ -254,7 +345,7 @@ namespace Qiye
                 e.Effects=DragDropEffects.Move;
                 e.Handled=true;
             };
-            tab.DragLeave+=delegate { tab.Background=page==Active ? Brushes.White : Brushes.Transparent; };
+            tab.DragLeave+=delegate { tab.Background=page==Active ? PanelBg : Brushes.Transparent; };
             tab.Drop+=delegate(object sender,DragEventArgs e) {
                 if (dragTab==null) return;
                 e.Handled=true;
@@ -269,26 +360,76 @@ namespace Qiye
             tabs.Children.Clear();
             foreach (var p in Pages)
             {
-                var tab=new Border {Background=p==Active ? Brushes.White : Brushes.Transparent,
-                    Margin=new Thickness(4,0,0,0), CornerRadius=new CornerRadius(7), Height=33,VerticalAlignment=VerticalAlignment.Center};
-                var row=new StackPanel {Orientation=Orientation.Horizontal};
-                var name=Label(Caption(p),13,p==Active ? Teal : Ink);
-                name.MaxWidth=134;
-                name.FontWeight=FontWeights.SemiBold;
-                var select=Make("Quiet",name,delegate { if (p!=Active) Select(p); }, p.Current);
-                select.Height=33;
-                select.Padding=new Thickness(10,2,7,2);
+                bool active = p == Active;
+                var tab = new Border {
+                    Background = active ? PanelBg : Brushes.Transparent,
+                    BorderBrush = active ? CardBorder : Brushes.Transparent,
+                    BorderThickness = new Thickness(1),
+                    Margin = new Thickness(4,0,0,0),
+                    CornerRadius = new CornerRadius(10),
+                    Height = 34,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                if (active)
+                {
+                    tab.Effect = new DropShadowEffect {
+                        Color = (Color)ColorConverter.ConvertFromString("#1E3A5F"),
+                        BlurRadius = 10, ShadowDepth = 1, Direction = 270, Opacity = darkTheme ? 0.25 : 0.08
+                    };
+                }
+                var grid = new Grid();
+                var row = new StackPanel { Orientation=Orientation.Horizontal };
+
+                var contentRow = new StackPanel { Orientation=Orientation.Horizontal, VerticalAlignment=VerticalAlignment.Center };
+                if (p.IsBlank)
+                {
+                    contentRow.Children.Add(new TextBlock {
+                        FontFamily = IconFont, Text = "\uE734", FontSize = 12,
+                        Foreground = active ? Teal : Muted, VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0,0,6,0)
+                    });
+                }
+                else
+                {
+                    var t = CardTones[ToneIndex(p.Current)];
+                    int off = darkTheme ? 3 : 0;
+                    var glyph = FolderVector(13.5, ColorOf(t[off + 1]), ColorOf(t[off + 2]));
+                    if (glyph is FrameworkElement) ((FrameworkElement)glyph).Margin = new Thickness(0,0,6,0);
+                    contentRow.Children.Add(glyph);
+                }
+                var name = Label(Caption(p), 12.5, active ? Ink : InkSoft);
+                name.MaxWidth = 136;
+                name.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+                contentRow.Children.Add(name);
+
+                var select = Make("Quiet", contentRow, delegate { if (p != Active) Select(p); }, p.IsBlank ? I18n.T("top.newTab") : p.Current);
+                select.Height = 32;
+                select.Padding = new Thickness(9,2,6,2);
                 row.Children.Add(select);
-                var close=Make("Glyph","\uE711",delegate { ClosePage(p); },I18n.T("menu.closeTabTip"));
-                close.FontSize=10;
-                close.Width=23;
-                close.Height=23;
-                close.Margin=new Thickness(0,0,4,0);
+
+                var close = Make("Glyph", "\uE711", delegate { ClosePage(p); }, I18n.T("menu.closeTabTip"));
+                close.FontSize = 9.5;
+                close.Width = 22;
+                close.Height = 22;
+                close.Margin = new Thickness(0,0,4,0);
+                close.Opacity = active ? 0.78 : 0.45;
                 row.Children.Add(close);
-                tab.Child=row;
-                BindTab(tab,select,close,p);
+
+                grid.Children.Add(row);
+                if (active)
+                {
+                    grid.Children.Add(new Border {
+                        Height = 2.5, CornerRadius = new CornerRadius(1.5),
+                        Margin = new Thickness(12,0,12,0),
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Background = (Brush)Window.Resources["BrandGrad"],
+                        IsHitTestVisible = false
+                    });
+                }
+                tab.Child = grid;
+                BindTab(tab, select, close, p);
                 tabs.Children.Add(tab);
-                if (Active==p) tab.Loaded+=delegate { tab.BringIntoView(); };
+                if (active) tab.Loaded += delegate { tab.BringIntoView(); };
             }
         }
         private void TabList()
@@ -298,7 +439,7 @@ namespace Qiye
             {
                 var item=MenuItem(menu,Caption(page),delegate { Select(page); });
                 item.IsChecked=page==Active;
-                item.ToolTip=page.Current;
+                item.ToolTip=page.IsBlank ? I18n.T("top.newTab") : page.Current;
             }
             Popup(Get<Button>("TabList"),menu);
         }
@@ -306,11 +447,11 @@ namespace Qiye
         {
             if (mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.T) { Reopen(); return true; }
             if (mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.B) { ToggleCompact(); return true; }
-            if (mods==ModifierKeys.Control && (key==Key.K || key==Key.T))
+            if (mods==ModifierKeys.Control && key==Key.T) { OpenNewTab(); return true; }
+            if (mods==ModifierKeys.Control && key==Key.K)
             {
                 if (Compact) ToggleCompact();
-                Select(null);
-                if (key==Key.T) search.Clear();
+                if (Active != null && !Active.IsBlank) Select(null);
                 search.Focus();
                 search.SelectAll();
                 return true;
@@ -333,9 +474,10 @@ namespace Qiye
             }
             if (mods==ModifierKeys.Control && key==Key.D) { CurrentFavorite(); return true; }
             if (Active==null) return false;
-            if (mods==ModifierKeys.None && key==Key.Back) { Active.Backspace(); return true; }
             if (mods==ModifierKeys.Control && key==Key.W) { ClosePage(Active); return true; }
-            if (mods==ModifierKeys.Control && key==Key.L) { address.Focus(); address.SelectAll(); return true; }
+            if (Active.IsBlank) return false;
+            if (mods==ModifierKeys.None && key==Key.Back) { Active.Backspace(); return true; }
+            if (mods==ModifierKeys.Control && key==Key.L) { BeginEditAddress(); return true; }
             if (mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.C) { CopyPath(Active.Current); return true; }
             if (mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.E) { OpenExternal(Active.Current); return true; }
             if (mods==ModifierKeys.Alt && key==Key.Up) { Parent(); return true; }
@@ -346,7 +488,7 @@ namespace Qiye
         }
         private void NativeKeys(ref MSG message,ref bool handled)
         {
-            if (handled || Active==null || Compact || !Window.IsEnabled) return;
+            if (handled || Active==null || Active.IsBlank || Compact || !Window.IsEnabled) return;
             if ((message.message==0x020B || message.message==0x020C) && Active.OwnsHandle(message.hwnd))
             {
                 int button=(int)((message.wParam.ToInt64()>>16)&0xFFFF);
@@ -366,7 +508,7 @@ namespace Qiye
             try
             {
                 if (Shortcut(key,Keyboard.Modifiers)) { handled=true; return; }
-                if (Active!=null) handled=Active.Translate(ref message);
+                if (Active!=null && !Active.IsBlank) handled=Active.Translate(ref message);
             }
             catch (Exception ex) { MessageBox.Show(Window,ex.Message,I18n.T("app.shortName")); }
         }

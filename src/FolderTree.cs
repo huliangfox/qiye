@@ -24,7 +24,7 @@ namespace Qiye
         private ColumnDefinition sideWidth;
         private TreeViewItem computer;
         private bool showSidebar = true;
-        private int savedWidth = 224;
+        private int savedWidth = 236;
         private int navigationVersion;
         private int treeVersion;
         private string sidebarFile;
@@ -49,7 +49,7 @@ namespace Qiye
                     if (lines.Length >= 2 && Int32.TryParse(lines[1], out width))
                     {
                         showSidebar = lines[0] != "hidden";
-                        savedWidth = Math.Max(145, Math.Min(440, width));
+                        savedWidth = Math.Max(155, Math.Min(440, width));
                     }
                 }
             }
@@ -64,10 +64,10 @@ namespace Qiye
                 SaveSidebar();
             };
             Get<Grid>("Home").SizeChanged += delegate(object sender, SizeChangedEventArgs e) {
-                Get<Border>("SearchBorder").Width = Math.Max(155, Math.Min(260,e.NewSize.Width-360));
+                Get<Border>("SearchBorder").Width = Math.Max(180, Math.Min(340,e.NewSize.Width-380));
             };
             Get<Grid>("Workspace").SizeChanged += delegate(object sender, SizeChangedEventArgs e) {
-                sideWidth.MaxWidth = Math.Min(440, Math.Max(145,e.NewSize.Width-520));
+                sideWidth.MaxWidth = Math.Min(440, Math.Max(155,e.NewSize.Width-520));
             };
             folders.PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 var node = folders.SelectedItem as Branch;
@@ -102,13 +102,14 @@ namespace Qiye
         private void DisplaySidebar()
         {
             var toggle = Get<Button>("TreeSwitch");
-            toggle.Background = showSidebar ? ColorOf("#CDE7E3") : Brushes.Transparent;
-            toggle.Foreground = showSidebar ? Teal : Ink;
+            toggle.Background = showSidebar ? Pale : Brushes.Transparent;
+            toggle.Foreground = showSidebar ? Teal : InkSoft;
             toggle.ToolTip = showSidebar ? I18n.T("top.treeHideTip") : I18n.T("top.treeShowTip");
             Show("Sidebar", showSidebar);
             Show("SideSplit", showSidebar);
-            sideWidth.MinWidth = showSidebar ? 145 : 0;
+            sideWidth.MinWidth = showSidebar ? 155 : 0;
             sideWidth.Width = new GridLength(showSidebar ? savedWidth : 0);
+            Get<Grid>("MainStage").Margin = showSidebar ? new Thickness(0,0,10,10) : new Thickness(10,0,10,10);
             if (showSidebar && computer == null) ReloadFolders();
             else FollowFolder();
         }
@@ -173,7 +174,7 @@ namespace Qiye
                     string label = info.VolumeLabel;
                     string letter = root.TrimEnd('\\');
                     string caption = String.IsNullOrWhiteSpace(label) ? letter : label + " (" + letter + ")";
-                    Window.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
+                    Window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate {
                         if (version != treeVersion || isClosed) return;
                         var row = node.Header as DockPanel;
                         if (row != null && row.Children.Count > 1)
@@ -197,8 +198,13 @@ namespace Qiye
         {
             var row = new DockPanel { Background=Brushes.Transparent,Cursor=Cursors.Hand,ToolTip=path };
             FrameworkElement icon;
-            if (symbol==null) icon = new Image { Source=folder, Width=17, Height=17 };
-            else icon = new TextBlock { Text=symbol, Width=17, FontSize=15, Foreground=Teal,
+            if (symbol==null)
+            {
+                var front = darkTheme ? ColorOf("#60A5FA") : ColorOf("#3B82F6");
+                var back = darkTheme ? ColorOf("#3B66A8") : ColorOf("#93C5FD");
+                icon = (FrameworkElement)FolderVector(15, front, back);
+            }
+            else icon = new TextBlock { Text=symbol, Width=17, FontSize=14.5, Foreground=Teal,
                 FontFamily=IconFont,VerticalAlignment=VerticalAlignment.Center };
             icon.Margin = new Thickness(0,0,8,0);
             row.Children.Add(icon);
@@ -246,6 +252,7 @@ namespace Qiye
             }
             Guard(delegate {
                 if (newPage || Active==null) Select(Insert(path, Pages.Count));
+                else if (Active.IsBlank) FillBlankTab(Active, path);
                 else if (!Library.Same(Active.Current,path)) Active.Navigate(path);
             });
         }
@@ -305,9 +312,9 @@ namespace Qiye
         private async void FollowFolder()
         {
             int version=++navigationVersion;
-            Get<Button>("Locate").IsEnabled=Active!=null;
+            Get<Button>("Locate").IsEnabled=Active!=null && !Active.IsBlank;
             if (!showSidebar || Compact || computer==null) return;
-            if (Active==null)
+            if (Active==null || Active.IsBlank)
             {
                 var selected=folders.SelectedItem as Branch;
                 if (selected!=null) selected.IsSelected=false;

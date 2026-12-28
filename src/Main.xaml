@@ -1,25 +1,279 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="SuperEx · Super Explorer" Width="1140" Height="650" MinWidth="780" MinHeight="380"
+ Title="SuperEx · Super Explorer" Width="1180" Height="680" MinWidth="800" MinHeight="420"
  WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI, Yu Gothic UI" FontSize="14"
- UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" RenderOptions.BitmapScalingMode="HighQuality"
- Background="#F7F9FA" Foreground="#1A3035" AllowDrop="True">
+ UseLayoutRounding="True" SnapsToDevicePixels="True"
+ TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
+ RenderOptions.BitmapScalingMode="HighQuality"
+ Background="{DynamicResource ShellBg}" Foreground="{DynamicResource Ink}" AllowDrop="True">
  <Window.Resources>
+  <!-- Default Light Theme: Aurora Pearl -->
+  <LinearGradientBrush x:Key="ShellBg" StartPoint="0,0" EndPoint="1,1">
+   <GradientStop Color="#EDF2FA" Offset="0"/>
+   <GradientStop Color="#F2F5FC" Offset="0.55"/>
+   <GradientStop Color="#EEF5FA" Offset="1"/>
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="PanelBg" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="HostBg" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="PanelBorder" Color="#E2E9F5"/>
+  <SolidColorBrush x:Key="SubtleBg" Color="#F0F4FA"/>
+  <SolidColorBrush x:Key="HoverBg" Color="#E4ECF9"/>
+  <SolidColorBrush x:Key="PressedBg" Color="#D4E2F7"/>
+  <SolidColorBrush x:Key="CardBg" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="CardBorder" Color="#E6EDF7"/>
+  <SolidColorBrush x:Key="CardHoverBg" Color="#F9FBFF"/>
+  <SolidColorBrush x:Key="CardHoverBorder" Color="#88B0F8"/>
+  <SolidColorBrush x:Key="Ink" Color="#0F172A"/>
+  <SolidColorBrush x:Key="InkSoft" Color="#334155"/>
+  <SolidColorBrush x:Key="Muted" Color="#64748B"/>
+  <SolidColorBrush x:Key="Accent" Color="#2563EB"/>
+  <SolidColorBrush x:Key="AccentSoft" Color="#E3EEFF"/>
+  <SolidColorBrush x:Key="AccentSoftHover" Color="#D4E5FF"/>
+  <SolidColorBrush x:Key="AccentBorder" Color="#3B82F6"/>
+  <SolidColorBrush x:Key="SearchBg" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="SearchBorder" Color="#DCE5F4"/>
+  <SolidColorBrush x:Key="ChipBg" Color="#EDF2FA"/>
+  <SolidColorBrush x:Key="Hairline" Color="#E8EEF7"/>
+  <SolidColorBrush x:Key="ScrollThumb" Color="#3A64748B"/>
+  <SolidColorBrush x:Key="ScrollThumbHover" Color="#7E64748B"/>
+  <SolidColorBrush x:Key="MenuBg" Color="#FCFDFF"/>
+  <SolidColorBrush x:Key="MenuBorder" Color="#DBE4F3"/>
+  <SolidColorBrush x:Key="SplitterHover" Color="#BDD3F8"/>
+  <LinearGradientBrush x:Key="BrandGrad" StartPoint="0,0" EndPoint="1,1">
+   <GradientStop Color="#2563EB" Offset="0"/>
+   <GradientStop Color="#4F46E5" Offset="0.52"/>
+   <GradientStop Color="#06B6D4" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="BrandGradHover" StartPoint="0,0" EndPoint="1,1">
+   <GradientStop Color="#1D4ED8" Offset="0"/>
+   <GradientStop Color="#4338CA" Offset="0.52"/>
+   <GradientStop Color="#0891B2" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="HeroGlow" StartPoint="0,0" EndPoint="1,1">
+   <GradientStop Color="#1C3B82F6" Offset="0"/>
+   <GradientStop Color="#176366F1" Offset="0.45"/>
+   <GradientStop Color="#1406B6D4" Offset="0.82"/>
+   <GradientStop Color="#00FFFFFF" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="HeroFade" StartPoint="0,0" EndPoint="0,1">
+   <GradientStop Color="#FFFFFFFF" Offset="0"/>
+   <GradientStop Color="#00FFFFFF" Offset="1"/>
+  </LinearGradientBrush>
+
+  <!-- Clean ScrollViewer with transparent corner between V/H scrollbars -->
+  <Style TargetType="ScrollViewer">
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ScrollViewer">
+      <Grid Background="{TemplateBinding Background}">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+       </Grid.ColumnDefinitions>
+       <Grid.RowDefinitions>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+       </Grid.RowDefinitions>
+       <ScrollContentPresenter Grid.Column="0" Grid.Row="0" Margin="{TemplateBinding Padding}"
+                               CanContentScroll="{TemplateBinding CanContentScroll}"/>
+       <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Grid.Row="0"
+                  Value="{TemplateBinding VerticalOffset}" Maximum="{TemplateBinding ScrollableHeight}"
+                  ViewportSize="{TemplateBinding ViewportHeight}"
+                  Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+       <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Column="0" Grid.Row="1" Orientation="Horizontal"
+                  Value="{TemplateBinding HorizontalOffset}" Maximum="{TemplateBinding ScrollableWidth}"
+                  ViewportSize="{TemplateBinding ViewportWidth}"
+                  Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+      </Grid>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <!-- Ultra-thin Fluent ScrollBar -->
+  <Style TargetType="ScrollBar">
+   <Setter Property="SnapsToDevicePixels" Value="True"/>
+   <Setter Property="OverridesDefaultStyle" Value="True"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Style.Triggers>
+    <Trigger Property="Orientation" Value="Vertical">
+     <Setter Property="Width" Value="9"/>
+     <Setter Property="MinWidth" Value="9"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="ScrollBar">
+        <Grid Background="Transparent" Margin="1,3">
+         <Track x:Name="PART_Track" IsDirectionReversed="True">
+          <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+          <Track.Thumb>
+           <Thumb Margin="1,0">
+            <Thumb.Template>
+             <ControlTemplate TargetType="Thumb">
+              <Border x:Name="bar" Background="{DynamicResource ScrollThumb}" CornerRadius="3.5"/>
+              <ControlTemplate.Triggers>
+               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bar" Property="Background" Value="{DynamicResource ScrollThumbHover}"/></Trigger>
+               <Trigger Property="IsDragging" Value="True"><Setter TargetName="bar" Property="Background" Value="{DynamicResource Accent}"/></Trigger>
+              </ControlTemplate.Triggers>
+             </ControlTemplate>
+            </Thumb.Template>
+           </Thumb>
+          </Track.Thumb>
+          <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+         </Track>
+        </Grid>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Trigger>
+    <Trigger Property="Orientation" Value="Horizontal">
+     <Setter Property="Height" Value="9"/>
+     <Setter Property="MinHeight" Value="9"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="ScrollBar">
+        <Grid Background="Transparent" Margin="3,1">
+         <Track x:Name="PART_Track" IsDirectionReversed="False">
+          <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+          <Track.Thumb>
+           <Thumb Margin="0,1">
+            <Thumb.Template>
+             <ControlTemplate TargetType="Thumb">
+              <Border x:Name="bar" Background="{DynamicResource ScrollThumb}" CornerRadius="3.5"/>
+              <ControlTemplate.Triggers>
+               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bar" Property="Background" Value="{DynamicResource ScrollThumbHover}"/></Trigger>
+               <Trigger Property="IsDragging" Value="True"><Setter TargetName="bar" Property="Background" Value="{DynamicResource Accent}"/></Trigger>
+              </ControlTemplate.Triggers>
+             </ControlTemplate>
+            </Thumb.Template>
+           </Thumb>
+          </Track.Thumb>
+          <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+         </Track>
+        </Grid>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Trigger>
+   </Style.Triggers>
+  </Style>
+
+  <!-- Modern Floating Rounded ContextMenu & MenuItem -->
+  <Style TargetType="ContextMenu">
+   <Setter Property="OverridesDefaultStyle" Value="True"/>
+   <Setter Property="HasDropShadow" Value="False"/>
+   <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI, Yu Gothic UI"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ContextMenu">
+      <Border Margin="8" Background="{DynamicResource MenuBg}" BorderBrush="{DynamicResource MenuBorder}"
+              BorderThickness="1" CornerRadius="12" Padding="5">
+       <Border.Effect>
+        <DropShadowEffect Color="#1E3A5F" BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.14"/>
+       </Border.Effect>
+       <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+      </Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="Separator">
+   <Setter Property="Margin" Value="6,4"/>
+   <Setter Property="Height" Value="1"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Separator">
+      <Border Background="{DynamicResource Hairline}" Height="1"/>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="MenuItem">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Padding" Value="10,7,14,7"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="MenuItem">
+      <Grid>
+       <Border x:Name="bg" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+        <Grid>
+         <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="20"/>
+          <ColumnDefinition Width="*" SharedSizeGroup="MenuLabel"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="16"/>
+         </Grid.ColumnDefinitions>
+         <TextBlock x:Name="CheckMark" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                    Text="&#xE73E;" FontSize="11" Foreground="{DynamicResource Accent}"
+                    VerticalAlignment="Center" Visibility="Collapsed"/>
+         <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+         <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource Muted}"
+                    FontSize="11.5" Margin="20,0,0,0" VerticalAlignment="Center"/>
+         <TextBlock x:Name="SubArrow" Grid.Column="3" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                    Text="&#xE76C;" FontSize="9" Foreground="{DynamicResource Muted}"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+        </Grid>
+       </Border>
+       <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-4" VerticalOffset="-5"
+              IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+        <Border Margin="8" Background="{DynamicResource MenuBg}" BorderBrush="{DynamicResource MenuBorder}"
+                BorderThickness="1" CornerRadius="12" Padding="5">
+         <Border.Effect>
+          <DropShadowEffect Color="#1E3A5F" BlurRadius="22" ShadowDepth="4" Direction="270" Opacity="0.14"/>
+         </Border.Effect>
+         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+        </Border>
+       </Popup>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsChecked" Value="True"><Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/></Trigger>
+       <Trigger Property="HasItems" Value="True"><Setter TargetName="SubArrow" Property="Visibility" Value="Visible"/></Trigger>
+       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="bg" Property="Background" Value="{DynamicResource HoverBg}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <!-- Modern ToolTip -->
+  <Style TargetType="ToolTip">
+   <Setter Property="Background" Value="{DynamicResource MenuBg}"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource MenuBorder}"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Padding" Value="10,6"/>
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ToolTip">
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter/>
+      </Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <!-- Folder TreeViewItem -->
   <Style x:Key="Branch" TargetType="TreeViewItem">
-   <Setter Property="Foreground" Value="#30464E"/>
+   <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="TreeViewItem">
       <StackPanel>
-       <Border x:Name="TreeRow" Background="Transparent" CornerRadius="5" Height="30" Margin="0,1">
+       <Border x:Name="TreeRow" Background="Transparent" CornerRadius="8" Height="32" Margin="0,1">
         <DockPanel>
-         <ToggleButton x:Name="Arrow" DockPanel.Dock="Left" Width="21" Focusable="False"
+         <ToggleButton x:Name="Arrow" DockPanel.Dock="Left" Width="22" Focusable="False" Cursor="Hand"
                        IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
           <ToggleButton.Template>
            <ControlTemplate TargetType="ToggleButton">
             <Border Background="Transparent">
              <TextBlock x:Name="Chevron" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                        Text="&#xE76C;" FontSize="10" Foreground="#557077"
+                        Text="&#xE76C;" FontSize="9.5" Foreground="{DynamicResource Muted}"
                         VerticalAlignment="Center" HorizontalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -31,106 +285,189 @@
          <ContentPresenter ContentSource="Header" x:Name="PART_Header"/>
         </DockPanel>
        </Border>
-       <ItemsPresenter x:Name="ChildrenHost" Margin="15,0,0,0"/>
+       <ItemsPresenter x:Name="ChildrenHost" Margin="14,0,0,0"/>
       </StackPanel>
       <ControlTemplate.Triggers>
        <Trigger Property="IsExpanded" Value="False"><Setter TargetName="ChildrenHost" Property="Visibility" Value="Collapsed"/></Trigger>
        <Trigger Property="HasItems" Value="False"><Setter TargetName="Arrow" Property="Visibility" Value="Hidden"/></Trigger>
-       <Trigger SourceName="TreeRow" Property="IsMouseOver" Value="True"><Setter TargetName="TreeRow" Property="Background" Value="#EDF3F4"/></Trigger>
+       <Trigger SourceName="TreeRow" Property="IsMouseOver" Value="True"><Setter TargetName="TreeRow" Property="Background" Value="{DynamicResource SubtleBg}"/></Trigger>
        <Trigger Property="IsSelected" Value="True">
-        <Setter TargetName="TreeRow" Property="Background" Value="#D9F0EB"/>
-        <Setter Property="Foreground" Value="#056E63"/>
+        <Setter TargetName="TreeRow" Property="Background" Value="{DynamicResource AccentSoft}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
        </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
    </Setter>
   </Style>
+
+  <!-- Buttons -->
   <Style TargetType="Button" x:Key="Quiet">
    <Setter Property="Background" Value="Transparent"/>
-   <Setter Property="Foreground" Value="#374E54"/>
+   <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
    <Setter Property="BorderBrush" Value="Transparent"/>
    <Setter Property="BorderThickness" Value="1"/>
-   <Setter Property="Padding" Value="9,5"/>
+   <Setter Property="Padding" Value="10,5"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="HorizontalContentAlignment" Value="Center"/>
    <Setter Property="VerticalContentAlignment" Value="Center"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border Name="frame" CornerRadius="7" Background="{TemplateBinding Background}"
+      <Border Name="frame" CornerRadius="9" Background="{TemplateBinding Background}"
               BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
               Padding="{TemplateBinding Padding}">
        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="Background" Value="#DEEBEB"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="#259488"/></Trigger>
-       <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Background" Value="#BFDDD9"/></Trigger>
-       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource HoverBg}"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource AccentBorder}"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource PressedBg}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
    </Setter>
   </Style>
+
   <Style TargetType="Button" x:Key="Primary" BasedOn="{StaticResource Quiet}">
-   <Setter Property="Background" Value="#08776E"/>
+   <Setter Property="Background" Value="{DynamicResource BrandGrad}"/>
    <Setter Property="Foreground" Value="White"/>
-   <Setter Property="Padding" Value="16,8"/>
+   <Setter Property="Padding" Value="18,8"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border Name="frame" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+      <Border Name="frame" Background="{TemplateBinding Background}" CornerRadius="20" Padding="{TemplateBinding Padding}">
+       <Border.Effect>
+        <DropShadowEffect Color="#2563EB" BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.24"/>
+       </Border.Effect>
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="Background" Value="#07655F"/></Trigger>
-       <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Background" Value="#074943"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource BrandGradHover}"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Opacity" Value="0.88"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
    </Setter>
   </Style>
+
   <Style TargetType="Button" x:Key="Glyph" BasedOn="{StaticResource Quiet}">
    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
-   <Setter Property="FontSize" Value="15"/>
-   <Setter Property="Width" Value="33"/>
+   <Setter Property="FontSize" Value="14.5"/>
+   <Setter Property="Width" Value="32"/>
    <Setter Property="Height" Value="32"/>
    <Setter Property="Padding" Value="0"/>
   </Style>
+
+  <Style TargetType="Button" x:Key="CloseBtn" BasedOn="{StaticResource Glyph}">
+   <Setter Property="Width" Value="38"/>
+   <Setter Property="Height" Value="32"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Name="frame" CornerRadius="9" Background="{TemplateBinding Background}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="frame" Property="Background" Value="#E81123"/>
+        <Setter Property="Foreground" Value="White"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True">
+        <Setter TargetName="frame" Property="Background" Value="#C50F1F"/>
+        <Setter Property="Foreground" Value="White"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <Style TargetType="Button" x:Key="Crumb" BasedOn="{StaticResource Quiet}">
+   <Setter Property="Padding" Value="7,3"/>
+   <Setter Property="Height" Value="26"/>
+   <Setter Property="FontSize" Value="12.5"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Name="frame" CornerRadius="7" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource HoverBg}"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource PressedBg}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <Style TargetType="Button" x:Key="Chip" BasedOn="{StaticResource Quiet}">
+   <Setter Property="Background" Value="{DynamicResource SubtleBg}"/>
+   <Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="Padding" Value="9,4"/>
+   <Setter Property="Height" Value="29"/>
+   <Setter Property="Margin" Value="0,0,6,5"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Name="frame" CornerRadius="14" Background="{TemplateBinding Background}"
+              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="frame" Property="Background" Value="{DynamicResource AccentSoft}"/>
+        <Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource CardHoverBorder}"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Background" Value="{DynamicResource AccentSoftHover}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <DropShadowEffect x:Key="CardShadow" Color="#1E3A5F" BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.045"/>
+  <DropShadowEffect x:Key="CardShadowHover" Color="#1E3A5F" BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.11"/>
+
   <Style TargetType="Button" x:Key="Card">
-   <Setter Property="Background" Value="White"/>
-   <Setter Property="BorderBrush" Value="#DEE5E8"/>
+   <Setter Property="Background" Value="{DynamicResource CardBg}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border Name="face" Background="{TemplateBinding Background}" CornerRadius="11" BorderThickness="1"
-              BorderBrush="{TemplateBinding BorderBrush}">
+      <Border Name="face" Background="{TemplateBinding Background}" CornerRadius="14" BorderThickness="1"
+              BorderBrush="{TemplateBinding BorderBrush}" Effect="{StaticResource CardShadow}">
        <ContentPresenter VerticalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True">
-        <Setter TargetName="face" Property="BorderBrush" Value="#79BFB4"/>
-        <Setter TargetName="face" Property="Background" Value="#F2FBF9"/>
+        <Setter TargetName="face" Property="BorderBrush" Value="{DynamicResource CardHoverBorder}"/>
+        <Setter TargetName="face" Property="Background" Value="{DynamicResource CardHoverBg}"/>
+        <Setter TargetName="face" Property="Effect" Value="{StaticResource CardShadowHover}"/>
        </Trigger>
-       <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Background" Value="#DFF4EF"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="face" Property="BorderBrush" Value="#008377"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Background" Value="{DynamicResource AccentSoft}"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="face" Property="BorderBrush" Value="{DynamicResource AccentBorder}"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
    </Setter>
   </Style>
+
   <Style TargetType="TextBox">
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="BorderThickness" Value="0"/>
    <Setter Property="Padding" Value="0"/>
    <Setter Property="VerticalContentAlignment" Value="Center"/>
-   <Setter Property="Foreground" Value="#1C333A"/>
-   <Setter Property="SelectionBrush" Value="#65B6AC"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+   <Setter Property="SelectionBrush" Value="#603B82F6"/>
   </Style>
  </Window.Resources>
+
  <Grid Name="Surface">
   <Grid.RowDefinitions>
    <RowDefinition Height="Auto"/>
@@ -138,149 +475,248 @@
    <RowDefinition Height="Auto"/>
    <RowDefinition Height="*"/>
   </Grid.RowDefinitions>
-  <Border Background="#E9EFF1" Name="TitleBand" Padding="9,0,5,0" Height="48">
+
+  <!-- Title Bar & Floating Pill Tab Strip -->
+  <Border Background="Transparent" Name="TitleBand" Padding="10,0,6,0" Height="48">
    <DockPanel LastChildFill="True">
-    <Image Width="20" Height="20" Name="Logo" DockPanel.Dock="Left" Margin="1,0,8,0" AutomationProperties.Name="SuperEx"/>
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Image Width="20" Height="20" Name="Logo" DockPanel.Dock="Left" Margin="0,0,8,0" AutomationProperties.Name="SuperEx"/>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
      <Button Name="TreeSwitch" Style="{StaticResource Quiet}" Height="32" Margin="0,0,3,0" ToolTip="Show or hide folder tree  Ctrl+B">
       <StackPanel Orientation="Horizontal">
-       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8F1;" FontSize="15" VerticalAlignment="Center" Margin="0,0,7,0"/>
-       <TextBlock Name="TreeSwitchLabel" Text="Folders" FontSize="13"/>
+       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8F1;" FontSize="14.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+       <TextBlock Name="TreeSwitchLabel" Text="Folders" FontSize="12.5" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
-     <Button Style="{StaticResource Quiet}" Name="Compact" Height="32" ToolTip="Toggle mini bar  Ctrl+Shift+B">
+     <Button Style="{StaticResource Quiet}" Name="Compact" Height="32" Margin="0,0,2,0" ToolTip="Toggle mini bar  Ctrl+Shift+B">
       <StackPanel Orientation="Horizontal">
-       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A9;" FontSize="15" VerticalAlignment="Center" Margin="0,0,7,0"/>
-       <TextBlock Name="CompactLabel" Text="Mini bar" FontSize="13"/>
+       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A9;" FontSize="14.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+       <TextBlock Name="CompactLabel" Text="Mini bar" FontSize="12.5" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
      <Button Name="Pin" Style="{StaticResource Glyph}" Content="&#xE718;" ToolTip="Pin window on top"/>
+     <Button Name="ThemeSwitch" Style="{StaticResource Glyph}" Content="&#xE708;" ToolTip="Switch Light / Dark theme"/>
      <Button Name="LangSwitch" Style="{StaticResource Glyph}" Content="&#xE774;" ToolTip="Language / 语言"/>
      <Button Name="More" Style="{StaticResource Glyph}" Content="&#xE712;" ToolTip="Import, export &amp; settings"/>
-     <Border Width="1" Background="#CDD8DB" Height="17" Margin="7,0,6,0"/>
-     <Button Name="Min" Style="{StaticResource Glyph}" Width="38" Content="&#xE921;" FontSize="11" ToolTip="Minimize"/>
-     <Button Name="Max" Style="{StaticResource Glyph}" Width="38" Content="&#xE922;" FontSize="11" ToolTip="Maximize"/>
-     <Button Name="Exit" Style="{StaticResource Glyph}" Width="38" Content="&#xE8BB;" FontSize="12" ToolTip="Close"/>
+     <Border Width="1" Background="{DynamicResource PanelBorder}" Height="16" Margin="6,0,5,0"/>
+     <Button Name="Min" Style="{StaticResource Glyph}" Width="36" Content="&#xE921;" FontSize="10.5" ToolTip="Minimize"/>
+     <Button Name="Max" Style="{StaticResource Glyph}" Width="36" Content="&#xE922;" FontSize="10.5" ToolTip="Maximize"/>
+     <Button Name="Exit" Style="{StaticResource CloseBtn}" Width="36" Content="&#xE8BB;" FontSize="11.5" ToolTip="Close"/>
     </StackPanel>
-    <Grid Margin="0,0,42,0">
+    <Grid Margin="0,0,28,0">
      <Grid Name="FullTitle">
       <Grid.ColumnDefinitions>
        <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
       </Grid.ColumnDefinitions>
-      <Button Name="HomeTab" Style="{StaticResource Quiet}" VerticalAlignment="Center" Height="33" Padding="9,0" ToolTip="My Favorites  Ctrl+T">
-       <StackPanel Orientation="Horizontal">
-        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE80F;" VerticalAlignment="Center" Margin="0,0,7,0"/>
-        <TextBlock Name="HomeTabLabel" Text="Favorites" FontWeight="SemiBold" FontSize="13"/>
-       </StackPanel>
-      </Button>
-      <DockPanel Grid.Column="1">
-       <Button Name="TabList" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Visibility="Collapsed" Content="&#xE70D;" ToolTip="Switch tabs"/>
-       <ScrollViewer Name="TabScroll" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden" PanningMode="HorizontalOnly">
-        <StackPanel Name="Tabs" Orientation="Horizontal"/>
-       </ScrollViewer>
+      <Grid Name="HomeTabFrame" VerticalAlignment="Center">
+       <Button Name="HomeTab" Style="{StaticResource Quiet}" VerticalAlignment="Center" Height="34" Padding="10,0" ToolTip="My Favorites  Ctrl+T">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE80F;" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+         <TextBlock Name="HomeTabLabel" Text="Favorites" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
+        </StackPanel>
+       </Button>
+       <Border Name="HomeTabGlow" Height="2.5" CornerRadius="1.5" Margin="11,0,11,0" VerticalAlignment="Bottom"
+               Background="{DynamicResource BrandGrad}" IsHitTestVisible="False"/>
+      </Grid>
+      <DockPanel Grid.Column="1" VerticalAlignment="Center">
+       <Button Name="TabList" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Visibility="Collapsed" Content="&#xE70D;" Width="28" Height="30" FontSize="11" ToolTip="Switch tabs"/>
+       <Grid HorizontalAlignment="Left" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition Width="*"/>
+         <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <ScrollViewer Name="TabScroll" Grid.Column="0" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Hidden" PanningMode="HorizontalOnly">
+         <StackPanel Name="Tabs" Orientation="Horizontal"/>
+        </ScrollViewer>
+        <Button Name="NewTab" Grid.Column="1" Style="{StaticResource Glyph}" Content="&#xE710;" Width="30" Height="30" FontSize="12" Margin="5,0,2,0" ToolTip="New tab  Ctrl+E"/>
+       </Grid>
       </DockPanel>
      </Grid>
-     <TextBlock Name="CompactHint" Foreground="#4B646B" VerticalAlignment="Center" Text="Click a favorite to open in File Explorer" FontSize="12" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Name="CompactHint" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Text="Click a favorite to open in File Explorer" FontSize="12" Visibility="Collapsed" TextTrimming="CharacterEllipsis"/>
     </Grid>
    </DockPanel>
   </Border>
-  <Border Grid.Row="1" Name="Navigation" Visibility="Collapsed" Background="White" Padding="12,9,12,7">
+
+  <!-- Floating Navigation & Breadcrumb Pill Toolbar -->
+  <Border Grid.Row="1" Name="Navigation" Visibility="Collapsed" Margin="10,0,10,6"
+          Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}"
+          BorderThickness="1" CornerRadius="13" Padding="8,6">
    <DockPanel>
-    <StackPanel Orientation="Horizontal" Margin="0,0,6,0" DockPanel.Dock="Left">
-     <Button Name="Back" Style="{StaticResource Glyph}" Content="&#xE72B;" ToolTip="Back  Alt+← / Backspace / Side button"/>
-     <Button Name="Forward" Style="{StaticResource Glyph}" Content="&#xE72A;" ToolTip="Forward  Alt+→ / Side button"/>
-     <Button Name="Up" Style="{StaticResource Glyph}" Content="&#xE74A;" ToolTip="Up one level  Alt+↑"/>
-     <Button Name="Refresh" Style="{StaticResource Glyph}" Content="&#xE72C;" ToolTip="Refresh  F5"/>
-    </StackPanel>
-    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="6,0,0,0">
-     <Button Name="Star" Style="{StaticResource Glyph}" Content="&#xE734;" ToolTip="Bookmark current folder  Ctrl+D"/>
-     <Button Name="External" Style="{StaticResource Quiet}" Height="34" Margin="4,0,0,0" ToolTip="Open in Windows File Explorer  Ctrl+Shift+E">
+    <Border Background="{DynamicResource SubtleBg}" CornerRadius="10" Padding="2" Margin="0,0,8,0" DockPanel.Dock="Left">
+     <StackPanel Orientation="Horizontal">
+      <Button Name="Back" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE72B;" ToolTip="Back  Alt+← / Backspace / Side button"/>
+      <Button Name="Forward" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE72A;" ToolTip="Forward  Alt+→ / Side button"/>
+      <Button Name="Up" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE74A;" ToolTip="Up one level  Alt+↑"/>
+      <Button Name="Refresh" Style="{StaticResource Glyph}" Width="30" Height="30" FontSize="13" Content="&#xE72C;" ToolTip="Refresh  F5"/>
+     </StackPanel>
+    </Border>
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="8,0,0,0">
+     <Button Name="Star" Style="{StaticResource Glyph}" Width="32" Height="32" Content="&#xE734;" ToolTip="Bookmark current folder  Ctrl+D"/>
+     <Button Name="TermBtn" Style="{StaticResource Glyph}" Width="32" Height="32" Margin="2,0,0,0" Content="&#xE756;" FontSize="13.5" ToolTip="Open terminal here"/>
+     <Button Name="External" Style="{StaticResource Quiet}" Height="32" Margin="4,0,0,0" Padding="10,0" Background="{DynamicResource SubtleBg}" ToolTip="Open in Windows File Explorer  Ctrl+Shift+E">
       <StackPanel Orientation="Horizontal">
-       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A7;" VerticalAlignment="Center" Margin="0,0,6,0"/>
-       <TextBlock Name="ExternalLabel" Text="Explorer" FontSize="13"/>
+       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8A7;" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+       <TextBlock Name="ExternalLabel" Text="Explorer" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
     </StackPanel>
-    <Border Background="#F2F5F6" CornerRadius="7" Padding="9,0">
-     <TextBox Name="Address" Height="34" FontSize="13" ToolTip="Enter folder path and press Enter  Ctrl+L"/>
+    <!-- Capsule Address Bar with Interactive Breadcrumbs -->
+    <Border Name="AddressCapsule" Background="{DynamicResource SubtleBg}" BorderBrush="Transparent" BorderThickness="1.5"
+            CornerRadius="17" Padding="11,0" Height="34" Cursor="IBeam">
+     <Grid>
+      <DockPanel Name="BreadcrumbHost" LastChildFill="True" VerticalAlignment="Center">
+       <StackPanel Name="BreadcrumbBar" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+       <Border Name="BreadcrumbSpacer" Background="Transparent" Cursor="IBeam"/>
+      </DockPanel>
+      <TextBox Name="Address" Height="32" FontSize="13" Visibility="Collapsed" ToolTip="Enter folder path and press Enter  Ctrl+L"/>
+     </Grid>
     </Border>
    </DockPanel>
   </Border>
-  <Border Name="Bar" Grid.Row="2" Background="White" BorderBrush="#DFE6E9" BorderThickness="0,0,0,1" Visibility="Collapsed" Padding="9,2,9,6">
-   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="142" Name="StripScroll">
+
+  <!-- Favorites Pill Strip (Browsing & Compact Mode) -->
+  <Border Name="Bar" Grid.Row="2" Margin="10,0,10,6" Background="{DynamicResource PanelBg}"
+          BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="12"
+          Visibility="Collapsed" Padding="8,6,8,1">
+   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="132" Name="StripScroll">
     <WrapPanel Name="Strip"/>
    </ScrollViewer>
   </Border>
+
+  <!-- Floating Bento Workspace -->
   <Grid Grid.Row="3" Name="Workspace">
    <Grid.ColumnDefinitions>
-    <ColumnDefinition x:Name="SideWidth" Width="224" MinWidth="145" MaxWidth="440"/>
+    <ColumnDefinition x:Name="SideWidth" Width="236" MinWidth="155" MaxWidth="440"/>
     <ColumnDefinition Width="Auto"/>
     <ColumnDefinition Width="*" MinWidth="515"/>
    </Grid.ColumnDefinitions>
-   <Border Background="White" Name="Sidebar" Padding="9,10,4,8">
+
+   <!-- Floating Sidebar Card -->
+   <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1"
+           CornerRadius="14" Name="Sidebar" Margin="10,0,0,10" Padding="10,12,6,8">
+    <Border.Effect>
+     <DropShadowEffect Color="#1E3A5F" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.05"/>
+    </Border.Effect>
     <DockPanel>
-     <DockPanel DockPanel.Dock="Top" Margin="9,0,0,6">
-      <Button Name="TreeReload" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Content="&#xE72C;" ToolTip="Refresh folder tree" FontSize="13"/>
-      <Button Name="Locate" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Content="&#xE81D;" ToolTip="Locate current folder" FontSize="14"/>
-      <TextBlock Name="SidebarTitle" Text="Folders" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <DockPanel DockPanel.Dock="Top" Margin="8,0,2,8">
+      <Button Name="TreeReload" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Content="&#xE72C;" ToolTip="Refresh folder tree" Width="28" Height="28" FontSize="12.5"/>
+      <Button Name="Locate" Style="{StaticResource Glyph}" DockPanel.Dock="Right" Content="&#xE81D;" ToolTip="Locate current folder" Width="28" Height="28" FontSize="13"/>
+      <TextBlock Name="SidebarTitle" Text="Folders" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
      </DockPanel>
      <TreeView Name="Folders" BorderThickness="0" Background="Transparent" Padding="0"
                FontSize="13" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="False"/>
     </DockPanel>
    </Border>
-   <GridSplitter Name="SideSplit" Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="#E6ECEF"
-                 ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE" ToolTip="Drag to resize folder tree"/>
-   <Grid Grid.Column="2" Name="HostArea" Visibility="Collapsed" Background="White"/>
-   <Grid Grid.Column="2" Name="Home">
-   <Grid.RowDefinitions>
-    <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
-   </Grid.RowDefinitions>
-   <DockPanel Margin="27,24,27,15">
-    <Button Style="{StaticResource Primary}" Name="Add" Height="38" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Add a folder, or drag folders here">
-     <StackPanel Orientation="Horizontal">
-      <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE710;" VerticalAlignment="Center" Margin="0,0,8,0"/>
-      <TextBlock Name="AddLabel" Text="Add Favorite" FontWeight="SemiBold"/>
-     </StackPanel>
-    </Button>
-    <Border Height="38" CornerRadius="9" BorderBrush="#D6E0E3" BorderThickness="1" Background="White" DockPanel.Dock="Right" Width="260" Name="SearchBorder">
-     <DockPanel Margin="12,0,6,0">
-      <TextBlock DockPanel.Dock="Left" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE721;" VerticalAlignment="Center" Foreground="#637983" Margin="0,0,8,0"/>
-      <Grid DockPanel.Dock="Right">
-       <Border Name="Shortcut" Padding="5,2" Margin="0,0,2,0" Background="#F1F4F5" CornerRadius="4" VerticalAlignment="Center">
-        <TextBlock Text="Ctrl K" FontSize="11" Foreground="#62767C" FontFamily="Segoe UI"/>
-       </Border>
-       <Button Style="{StaticResource Glyph}" Name="Clear" Visibility="Collapsed" Content="&#xE711;" FontSize="11" Width="24" Height="24" ToolTip="Clear"/>
-      </Grid>
-      <Grid Margin="0,0,4,0">
-       <TextBlock Name="Hint" Text="Search name or path" IsHitTestVisible="False" VerticalAlignment="Center" FontSize="13" Foreground="#7A8E96" Margin="2,0,0,0"/>
-       <TextBox Name="Search" FontSize="13"/>
-      </Grid>
-     </DockPanel>
+
+   <!-- Invisible-at-rest Smooth Splitter -->
+   <GridSplitter Name="SideSplit" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent"
+                 ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE" ToolTip="Drag to resize folder tree">
+    <GridSplitter.Template>
+     <ControlTemplate TargetType="GridSplitter">
+      <Border Background="Transparent">
+       <Border x:Name="pill" Width="3" Height="36" CornerRadius="1.5" Background="Transparent" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="pill" Property="Background" Value="{DynamicResource SplitterHover}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </GridSplitter.Template>
+   </GridSplitter>
+
+   <!-- Main Workspace Surface (Sibling shadow card to keep HwndHost airspace 100% glitch-free) -->
+   <Grid Grid.Column="2" Name="MainStage" Margin="0,0,10,10">
+    <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1" CornerRadius="14">
+     <Border.Effect>
+      <DropShadowEffect Color="#1E3A5F" BlurRadius="16" ShadowDepth="2" Direction="270" Opacity="0.05"/>
+     </Border.Effect>
     </Border>
-    <StackPanel Orientation="Horizontal">
-     <TextBlock Name="HomeTitle" Text="My Favorites" VerticalAlignment="Center" FontSize="23" FontWeight="SemiBold"/>
-     <Border Background="#E0F0ED" Padding="8,2" Margin="10,3,0,0" CornerRadius="10" VerticalAlignment="Center">
-      <TextBlock Name="Count" Foreground="#087468" FontFamily="Segoe UI" FontSize="13" FontWeight="SemiBold"/>
+    <!-- Native Explorer Host (inset slightly so rounded card frame stays crisp, theme-matched background) -->
+    <Grid Name="HostArea" Visibility="Collapsed" Margin="4,4,4,4" Background="{DynamicResource HostBg}"/>
+
+    <!-- Gemini-Inspired Aurora Command Home / New Tab Canvas -->
+    <Grid Name="Home" ClipToBounds="True">
+     <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+     </Grid.RowDefinitions>
+     <!-- Subtle Luminous Aurora Mist Top Banner (smooth vertical alpha fade, zero hard seam) -->
+     <Border Grid.Row="0" Grid.RowSpan="2" VerticalAlignment="Top" Height="220" CornerRadius="14,14,0,0"
+             Background="{DynamicResource HeroGlow}" IsHitTestVisible="False">
+      <Border.OpacityMask>
+       <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF000000" Offset="0"/>
+        <GradientStop Color="#B8000000" Offset="0.38"/>
+        <GradientStop Color="#3A000000" Offset="0.72"/>
+        <GradientStop Color="#00000000" Offset="1"/>
+       </LinearGradientBrush>
+      </Border.OpacityMask>
      </Border>
-    </StackPanel>
-   </DockPanel>
-   <ScrollViewer Grid.Row="1" Name="CardScroll" Margin="21,0,16,7" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <WrapPanel Name="Cards" Margin="0,0,5,0"/>
-   </ScrollViewer>
-   <TextBlock Name="Empty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#5B7079" Visibility="Collapsed"/>
-   <Border Grid.Row="2" BorderBrush="#E0E7E9" BorderThickness="0,1,0,0" Margin="0,4,0,0" Padding="28,6,19,7">
-    <DockPanel>
-     <Button Name="Export" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Height="29">
-      <StackPanel Orientation="Horizontal">
-       <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE896;" VerticalAlignment="Center" FontSize="13" Margin="0,0,6,0"/>
-       <TextBlock Name="ExportLabel" Text="Export" FontSize="12"/>
-      </StackPanel>
-     </Button>
-     <TextBlock VerticalAlignment="Center" Name="Status" Foreground="#607780" FontSize="12" TextTrimming="CharacterEllipsis"/>
-    </DockPanel>
-   </Border>
-  </Grid>
+
+     <!-- Hero Command Header -->
+     <StackPanel Grid.Row="0" Margin="28,22,28,14">
+      <DockPanel>
+       <Button Style="{StaticResource Primary}" Name="Add" Height="40" DockPanel.Dock="Right" Margin="12,0,0,0" ToolTip="Add a folder, or drag folders here">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE710;" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,7,0"/>
+         <TextBlock Name="AddLabel" Text="Add Favorite" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+        </StackPanel>
+       </Button>
+       <!-- Gemini-Style Floating Capsule Command Bar -->
+       <Border Height="42" CornerRadius="21" BorderBrush="{DynamicResource SearchBorder}" BorderThickness="1.5"
+               Background="{DynamicResource SearchBg}" DockPanel.Dock="Right" Width="320" Name="SearchBorder">
+        <Border.Effect>
+         <DropShadowEffect Color="#2563EB" BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.07"/>
+        </Border.Effect>
+        <DockPanel Margin="14,0,8,0">
+         <TextBlock DockPanel.Dock="Left" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE721;" FontSize="14"
+                    VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Margin="0,0,9,0"/>
+         <Grid DockPanel.Dock="Right">
+          <Border Name="Shortcut" Padding="6,2.5" Margin="0,0,3,0" Background="{DynamicResource ChipBg}" CornerRadius="6" VerticalAlignment="Center">
+           <TextBlock Text="Ctrl K" FontSize="11" Foreground="{DynamicResource Muted}" FontWeight="Medium"/>
+          </Border>
+          <Button Style="{StaticResource Glyph}" Name="Clear" Visibility="Collapsed" Content="&#xE711;" FontSize="10.5" Width="26" Height="26" ToolTip="Clear"/>
+         </Grid>
+         <Grid Margin="0,0,4,0">
+          <TextBlock Name="Hint" Text="Search favorites or paste a path..." IsHitTestVisible="False"
+                     VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Muted}" Margin="1,0,0,0"/>
+          <TextBox Name="Search" FontSize="13"/>
+         </Grid>
+        </DockPanel>
+       </Border>
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Name="HomeTitle" Text="My Favorites" VerticalAlignment="Center" FontSize="23" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+        <Border Background="{DynamicResource AccentSoft}" Padding="9,2.5" Margin="10,2,0,0" CornerRadius="11" VerticalAlignment="Center">
+         <TextBlock Name="Count" Foreground="{DynamicResource Accent}" FontSize="12.5" FontWeight="SemiBold"/>
+        </Border>
+       </StackPanel>
+      </DockPanel>
+     </StackPanel>
+
+     <!-- Bento Favorite Cards Grid -->
+     <ScrollViewer Grid.Row="1" Name="CardScroll" Margin="22,0,16,8" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <WrapPanel Name="Cards" Margin="0,2,6,8"/>
+     </ScrollViewer>
+     <TextBlock Name="Empty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Foreground="{DynamicResource Muted}" FontSize="14" Visibility="Collapsed"/>
+
+     <!-- Refined Footer Bar -->
+     <Border Grid.Row="2" BorderBrush="{DynamicResource Hairline}" BorderThickness="0,1,0,0" Margin="14,0,14,0" Padding="14,8,10,9">
+      <DockPanel>
+       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Border Name="HotkeyBadge" Background="{DynamicResource ChipBg}" CornerRadius="7" Padding="8,3" Margin="0,0,8,0" VerticalAlignment="Center">
+         <TextBlock Name="HotkeyHint" Text="Ctrl+E  New Tab" FontSize="11.5" Foreground="{DynamicResource Muted}" FontWeight="Medium"/>
+        </Border>
+        <Button Name="Export" Style="{StaticResource Quiet}" Height="29" Padding="10,0">
+         <StackPanel Orientation="Horizontal">
+          <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE896;" VerticalAlignment="Center" FontSize="12.5" Margin="0,0,6,0"/>
+          <TextBlock Name="ExportLabel" Text="Export" FontSize="12" VerticalAlignment="Center"/>
+         </StackPanel>
+        </Button>
+       </StackPanel>
+       <TextBlock VerticalAlignment="Center" Name="Status" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+     </Border>
+    </Grid>
+   </Grid>
   </Grid>
  </Grid>
 </Window>
