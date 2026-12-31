@@ -257,6 +257,46 @@ namespace Qiye
             });
         }
 
+        internal async void RefreshTreeNode(string folderPath)
+        {
+            if (!showSidebar || Compact || computer == null || String.IsNullOrEmpty(folderPath)) return;
+            var matches = new List<Branch>();
+            FindLoadedBranches(folders, folderPath, matches);
+            foreach (var branch in matches)
+            {
+                if (branch.Loading == null && !branch.IsExpanded) continue;
+                branch.Loading = null;
+                await EnsureChildren(branch);
+                if (isClosed) return;
+            }
+            if (Active != null && !Active.IsBlank && Library.Same(Active.Current, folderPath))
+                FollowFolder();
+        }
+
+        private void FindLoadedBranches(ItemsControl container, string targetPath, List<Branch> results)
+        {
+            if (container == null) return;
+            foreach (var item in container.Items)
+            {
+                var branch = item as Branch;
+                if (branch != null)
+                {
+                    if (Library.Same(branch.Location, targetPath))
+                    {
+                        results.Add(branch);
+                        continue;
+                    }
+                    if (branch.Loading != null && targetPath.StartsWith(branch.Location.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                        FindLoadedBranches(branch, targetPath, results);
+                }
+                else
+                {
+                    var group = item as TreeViewItem;
+                    if (group != null) FindLoadedBranches(group, targetPath, results);
+                }
+            }
+        }
+
         private Task EnsureChildren(Branch node)
         {
             if (node.Loading==null) node.Loading=LoadChildren(node);

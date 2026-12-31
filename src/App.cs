@@ -20,7 +20,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("SuperEx · Super Explorer")]
-[assembly: AssemblyVersion("1.4.3.0")]
+[assembly: AssemblyVersion("1.4.4.0")]
 [assembly: AssemblyProduct("SuperEx")]
 [assembly: ComVisible(false)]
 
@@ -28,6 +28,7 @@ namespace Qiye
 {
     static class Entry
     {
+        private const string WakeEventName = @"Local\QiyeFavorites_Wake_2051DE9C";
         [DllImport("ole32.dll")] static extern int OleInitialize(IntPtr reserved);
         [DllImport("ole32.dll")] static extern void OleUninitialize();
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -41,6 +42,16 @@ namespace Qiye
             {
                 if (!first)
                 {
+                    try
+                    {
+                        EventWaitHandle existingWake;
+                        if (EventWaitHandle.TryOpenExisting(WakeEventName, out existingWake))
+                        {
+                            using (existingWake) existingWake.Set();
+                            return;
+                        }
+                    }
+                    catch { }
                     var me = Process.GetCurrentProcess();
                     foreach (var p in Process.GetProcessesByName(me.ProcessName))
                     {
@@ -52,24 +63,47 @@ namespace Qiye
                     return;
                 }
                 int result = OleInitialize(IntPtr.Zero);
+                RegisteredWaitHandle wakeReg = null;
+                EventWaitHandle wakeEvent = null;
                 try
                 {
-                    var app = new Application();
+                    bool startTray = args.Any(a => String.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
+                    var app = new Application {
+                        ShutdownMode = startTray ? ShutdownMode.OnExplicitShutdown : ShutdownMode.OnMainWindowClose
+                    };
                     var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QiyeFolders");
                     var ui = new Desk(new Library(profile));
+                    wakeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, WakeEventName);
+                    wakeReg = ThreadPool.RegisterWaitForSingleObject(wakeEvent, delegate {
+                        ui.Window.Dispatcher.BeginInvoke(new Action(ui.BringToFront));
+                    }, null, -1, false);
                     int selected;
                     if (args.Length > 2 && args[0]=="--resume" && Int32.TryParse(args[1],out selected))
                     {
                         ui.HasResumeArgs = true;
                         ui.Window.Loaded += delegate { ui.Resume(args.Skip(2),selected); };
                     }
-                    app.Run(ui.Window);
+                    if (startTray)
+                    {
+                        ui.Window.Closed += delegate { app.Shutdown(); };
+                        ui.StartSilentInTray();
+                        app.Run();
+                    }
+                    else
+                    {
+                        app.Run(ui.Window);
+                    }
                 }
                 catch (Exception ex)
                 {
                     MessageBox.Show(I18n.F("app.startError", ex.GetBaseException().Message), I18n.T("app.shortName"));
                 }
-                finally { if (result >= 0) OleUninitialize(); }
+                finally
+                {
+                    if (wakeReg != null) wakeReg.Unregister(null);
+                    if (wakeEvent != null) wakeEvent.Dispose();
+                    if (result >= 0) OleUninitialize();
+                }
             }
         }
     }
@@ -87,15 +121,10 @@ namespace Qiye
         [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
-        [DllImport("user32.dll", SetLastError=true)] private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
-        [DllImport("user32.dll", SetLastError=true)] private static extern bool UnhookWindowsHookEx(IntPtr hhk);
-        [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
-        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
-        [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-        [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string lpModuleName);
-        private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
 
         private const int HotkeyId = 0x5159;
+        private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunValueName = "SuperEx";
 
         internal readonly Window Window;
         internal readonly Library Library;
@@ -104,20 +133,23 @@ namespace Qiye
         internal bool Compact;
         internal bool HasResumeArgs;
         internal bool EnableGlobalHotkey = true;
+        internal bool EnableTray = true;
         internal bool DarkTheme { get { return darkTheme; } }
         internal string HotkeyMode { get { return hotkeyMode; } }
+        internal bool CloseToTray { get { return closeToTray; } }
 
         private bool fullPin, miniPin = true;
         private bool maximizedFromStrip, startMaximized;
         private bool restoreSession = true, sessionPendingRestore, isClosed;
         private bool darkTheme, showFavBar, compactTabs;
-        private string hotkeyMode = "win+e";
+        private bool closeToTray = true, exiting, startedSilent, initialViewApplied;
+        private string hotkeyMode = "ctrl+e+win+e";
         private bool hotkeyRegistered;
-        private IntPtr kbHook;
-        private LowLevelKeyboardProc kbHookProc;
-        private bool winEHeld, swallowEUp;
+        private WinEHookHost winEHook;
+        private System.Windows.Forms.NotifyIcon trayIcon;
+        private System.Drawing.Icon trayGraphic;
         private HwndSource hwndSource;
-        private readonly string modeFile, windowFile, sessionFile, themeFile, hotkeyFile, favBarFile, tabModeFile;
+        private readonly string modeFile, windowFile, sessionFile, themeFile, hotkeyFile, favBarFile, tabModeFile, trayFile;
         private Rect normalBounds;
         private WindowState normalState;
         private readonly TextBox search, address;
@@ -263,6 +295,7 @@ namespace Qiye
             hotkeyFile = Path.Combine(library.Profile,"hotkey.txt");
             favBarFile = Path.Combine(library.Profile,"favbar.txt");
             tabModeFile = Path.Combine(library.Profile,"tabmode.txt");
+            trayFile = Path.Combine(library.Profile,"tray.txt");
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))
                 Window = (Window)XamlReader.Load(stream);
             search = Get<TextBox>("Search");
@@ -287,12 +320,19 @@ namespace Qiye
             LoadHotkeySetting();
             LoadFavBarSetting();
             LoadTabModeSetting();
+            LoadTraySetting();
             Window.SourceInitialized += delegate {
                 ApplyDwm(Window, darkTheme);
                 var hwnd = new WindowInteropHelper(Window).Handle;
                 hwndSource = HwndSource.FromHwnd(hwnd);
                 if (hwndSource != null) hwndSource.AddHook(WndProcHook);
                 RegisterCurrentHotkey(false);
+                EnsureTrayIcon();
+                try { SystemEvents.SessionEnding += OnSessionEnding; } catch { }
+            };
+            Window.Activated += delegate {
+                if (Active != null && !Active.IsBlank && !Compact && Window.IsVisible)
+                    Active.SetWatchActive(true);
             };
             Window.StateChanged += delegate {
                 bool max = Window.WindowState == WindowState.Maximized;
@@ -309,6 +349,7 @@ namespace Qiye
                     maximizedFromStrip=false;
                     SetCompactView(true);
                 }
+                UpdateWatchers();
             };
             Click("Exit", Window.Close);
             Click("Min", delegate { Window.WindowState = WindowState.Minimized; });
@@ -420,50 +461,28 @@ namespace Qiye
             };
             ComponentDispatcher.ThreadFilterMessage += NativeKeys;
             Window.Loaded += delegate {
-                bool enterCompact = false;
-                if (File.Exists(modeFile))
+                if (!startedSilent) ApplyInitialView();
+            };
+            Window.Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
+                if (!exiting && EnableTray && closeToTray)
                 {
-                    try
-                    {
-                        var mode = File.ReadAllText(modeFile);
-                        if (mode=="strip" || mode=="pinned-strip")
-                        {
-                            miniPin=mode=="pinned-strip";
-                            enterCompact = true;
-                        }
-                    }
-                    catch (IOException) { Status(I18n.T("status.loadViewFailed")); }
-                    catch (UnauthorizedAccessException) { Status(I18n.T("status.loadViewFailed")); }
-                }
-                if (enterCompact)
-                {
-                    ToggleCompact();
-                    if (startMaximized) normalState = WindowState.Maximized;
-                    if (!HasResumeArgs && restoreSession) sessionPendingRestore = true;
-                }
-                else
-                {
-                    if (startMaximized) Window.WindowState = WindowState.Maximized;
-                    if (!HasResumeArgs && restoreSession) RestoreSession();
+                    e.Cancel = true;
+                    PersistStateSnapshot();
+                    Window.Hide();
+                    EnsureTrayIcon();
+                    UpdateWatchers();
                 }
             };
             Window.Closed += delegate {
                 isClosed = true;
+                try { SystemEvents.SessionEnding -= OnSessionEnding; } catch { }
+                DisposeTray();
                 UnregisterCurrentHotkey();
                 if (hwndSource != null) { hwndSource.RemoveHook(WndProcHook); hwndSource = null; }
-                SaveSidebar();
-                SaveWindowBounds();
-                SaveSession();
+                PersistStateSnapshot();
                 ComponentDispatcher.ThreadFilterMessage -= NativeKeys;
                 resetStatus.Stop();
                 foreach (var p in Pages.ToArray()) p.Dispose();
-                try
-                {
-                    var mode = Compact || maximizedFromStrip ? (miniPin ? "pinned-strip" : "strip") : "home";
-                    File.WriteAllText(modeFile,mode);
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
             };
             ApplyThemeResources(darkTheme);
             ShellPane.SetProcessTheme(darkTheme);
@@ -484,8 +503,255 @@ namespace Qiye
             return IntPtr.Zero;
         }
 
+        private void ApplyInitialView()
+        {
+            if (initialViewApplied) return;
+            initialViewApplied = true;
+            bool enterCompact = false;
+            if (File.Exists(modeFile))
+            {
+                try
+                {
+                    var mode = File.ReadAllText(modeFile);
+                    if (mode=="strip" || mode=="pinned-strip")
+                    {
+                        miniPin=mode=="pinned-strip";
+                        enterCompact = true;
+                    }
+                }
+                catch (IOException) { Status(I18n.T("status.loadViewFailed")); }
+                catch (UnauthorizedAccessException) { Status(I18n.T("status.loadViewFailed")); }
+            }
+            if (enterCompact)
+            {
+                ToggleCompact();
+                if (startMaximized) normalState = WindowState.Maximized;
+                if (!HasResumeArgs && restoreSession) sessionPendingRestore = true;
+            }
+            else
+            {
+                if (startMaximized) Window.WindowState = WindowState.Maximized;
+                if (!HasResumeArgs && restoreSession) RestoreSession();
+            }
+        }
+
+        private void PersistStateSnapshot()
+        {
+            SaveSidebar();
+            SaveWindowBounds();
+            SaveSession();
+            try
+            {
+                var mode = Compact || maximizedFromStrip ? (miniPin ? "pinned-strip" : "strip") : "home";
+                File.WriteAllText(modeFile, mode);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void OnSessionEnding(object sender, SessionEndingEventArgs e)
+        {
+            exiting = true;
+            PersistStateSnapshot();
+        }
+
+        internal void StartSilentInTray()
+        {
+            startedSilent = true;
+            Window.ShowInTaskbar = false;
+            var helper = new WindowInteropHelper(Window);
+            IntPtr hwnd = helper.EnsureHandle();
+            ApplyDwm(Window, darkTheme);
+            if (hwndSource == null && hwnd != IntPtr.Zero)
+            {
+                hwndSource = HwndSource.FromHwnd(hwnd);
+                if (hwndSource != null) hwndSource.AddHook(WndProcHook);
+            }
+            RegisterCurrentHotkey(false);
+            EnsureTrayIcon();
+            try { SystemEvents.SessionEnding += OnSessionEnding; } catch { }
+        }
+
+        internal void ExitApp()
+        {
+            exiting = true;
+            if (Window.IsVisible) Window.Close();
+            else
+            {
+                try { Window.Close(); } catch { }
+                if (!isClosed)
+                {
+                    isClosed = true;
+                    try { SystemEvents.SessionEnding -= OnSessionEnding; } catch { }
+                    DisposeTray();
+                    UnregisterCurrentHotkey();
+                    if (hwndSource != null) { hwndSource.RemoveHook(WndProcHook); hwndSource = null; }
+                    PersistStateSnapshot();
+                    ComponentDispatcher.ThreadFilterMessage -= NativeKeys;
+                    resetStatus.Stop();
+                    foreach (var p in Pages.ToArray()) p.Dispose();
+                    if (Application.Current != null) Application.Current.Shutdown();
+                }
+            }
+        }
+
+        private void LoadTraySetting()
+        {
+            if (!File.Exists(trayFile)) return;
+            try { closeToTray = !String.Equals(File.ReadAllText(trayFile).Trim(), "off", StringComparison.OrdinalIgnoreCase); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        internal void SetCloseToTray(bool enabled)
+        {
+            closeToTray = enabled;
+            try { File.WriteAllText(trayFile, closeToTray ? "on" : "off"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            EnsureTrayIcon();
+            Status(closeToTray ? I18n.T("status.trayOn") : I18n.T("status.trayOff"));
+        }
+
+        internal bool IsAutoStartEnabled()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
+                {
+                    var val = key == null ? null : key.GetValue(RunValueName) as string;
+                    return !String.IsNullOrWhiteSpace(val);
+                }
+            }
+            catch { return false; }
+        }
+
+        internal void SetAutoStart(bool enabled)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(RunKeyPath))
+                {
+                    if (key == null) return;
+                    if (enabled)
+                    {
+                        string exePath = Process.GetCurrentProcess().MainModule.FileName;
+                        key.SetValue(RunValueName, "\"" + exePath + "\" --tray");
+                        if (!closeToTray) SetCloseToTray(true);
+                    }
+                    else
+                    {
+                        key.DeleteValue(RunValueName, false);
+                    }
+                }
+                Status(enabled ? I18n.T("status.autoStartOn") : I18n.T("status.autoStartOff"));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(Window, ex.Message, I18n.T("app.shortName"));
+            }
+        }
+
+        private void EnsureTrayIcon()
+        {
+            if (!EnableTray || isClosed) { DisposeTray(); return; }
+            if (!closeToTray && !startedSilent) { DisposeTray(); return; }
+            if (trayIcon == null)
+            {
+                try
+                {
+                    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Qiye.ico"))
+                    {
+                        if (s != null) trayGraphic = new System.Drawing.Icon(s);
+                    }
+                    if (trayGraphic == null)
+                        trayGraphic = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName);
+                }
+                catch { }
+                trayIcon = new System.Windows.Forms.NotifyIcon {
+                    Icon = trayGraphic ?? System.Drawing.SystemIcons.Application,
+                    Visible = true
+                };
+                var cms = new System.Windows.Forms.ContextMenuStrip();
+                cms.Opening += delegate { PopulateTrayMenu(cms); };
+                trayIcon.ContextMenuStrip = cms;
+                trayIcon.MouseClick += delegate(object s, System.Windows.Forms.MouseEventArgs e) {
+                    if (e.Button == System.Windows.Forms.MouseButtons.Left)
+                        Window.Dispatcher.BeginInvoke(new Action(BringToFront));
+                };
+                trayIcon.DoubleClick += delegate {
+                    Window.Dispatcher.BeginInvoke(new Action(BringToFront));
+                };
+            }
+            UpdateTrayText();
+            trayIcon.Visible = true;
+        }
+
+        private void UpdateTrayText()
+        {
+            if (trayIcon == null) return;
+            string hk = hotkeyMode == "off" ? I18n.T("app.shortName") : HotkeyLabel(hotkeyMode);
+            string tip = hotkeyMode == "off" ? I18n.T("app.title") : I18n.F("tray.tip", hk);
+            if (tip.Length > 63) tip = tip.Substring(0, 63);
+            trayIcon.Text = tip;
+        }
+
+        private void PopulateTrayMenu(System.Windows.Forms.ContextMenuStrip cms)
+        {
+            cms.Items.Clear();
+            var showItem = new System.Windows.Forms.ToolStripMenuItem(I18n.T("tray.show"));
+            showItem.Click += delegate { Window.Dispatcher.BeginInvoke(new Action(BringToFront)); };
+            cms.Items.Add(showItem);
+
+            string newTabTitle = hotkeyMode == "off" ? I18n.T("tray.newTab") : (I18n.T("tray.newTab") + "  (" + HotkeyLabel(hotkeyMode) + ")");
+            var newTabItem = new System.Windows.Forms.ToolStripMenuItem(newTabTitle);
+            newTabItem.Click += delegate { Window.Dispatcher.BeginInvoke(new Action(ActivateAndOpenNewTab)); };
+            cms.Items.Add(newTabItem);
+
+            cms.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+
+            var trayToggle = new System.Windows.Forms.ToolStripMenuItem(I18n.T("menu.closeToTray")) { Checked = closeToTray };
+            trayToggle.Click += delegate { Window.Dispatcher.BeginInvoke(new Action(delegate { SetCloseToTray(!closeToTray); })); };
+            cms.Items.Add(trayToggle);
+
+            bool autoOn = IsAutoStartEnabled();
+            var autoToggle = new System.Windows.Forms.ToolStripMenuItem(I18n.T("menu.autoStart")) { Checked = autoOn };
+            autoToggle.Click += delegate { Window.Dispatcher.BeginInvoke(new Action(delegate { SetAutoStart(!autoOn); })); };
+            cms.Items.Add(autoToggle);
+
+            cms.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+
+            var exitItem = new System.Windows.Forms.ToolStripMenuItem(I18n.T("menu.exitApp"));
+            exitItem.Click += delegate { Window.Dispatcher.BeginInvoke(new Action(ExitApp)); };
+            cms.Items.Add(exitItem);
+        }
+
+        private void DisposeTray()
+        {
+            if (trayIcon != null)
+            {
+                try { trayIcon.Visible = false; trayIcon.Dispose(); } catch { }
+                trayIcon = null;
+            }
+            if (trayGraphic != null)
+            {
+                try { trayGraphic.Dispose(); } catch { }
+                trayGraphic = null;
+            }
+        }
+
         internal void BringToFront()
         {
+            if (!Window.IsVisible)
+            {
+                Window.ShowInTaskbar = true;
+                Window.Show();
+                if (startedSilent)
+                {
+                    startedSilent = false;
+                    ApplyInitialView();
+                }
+            }
             var hwnd = new WindowInteropHelper(Window).Handle;
             if (hwnd == IntPtr.Zero) return;
             if (IsIconic(hwnd) || Window.WindowState == WindowState.Minimized)
@@ -507,6 +773,7 @@ namespace Qiye
             {
                 if (attached) AttachThreadInput(myThread, fgThread, false);
             }
+            UpdateWatchers();
         }
 
         internal void ActivateAndOpenNewTab()
@@ -676,10 +943,10 @@ namespace Qiye
 
         private static string NormalizeHotkey(string mode)
         {
-            if (String.IsNullOrWhiteSpace(mode)) return "win+e";
+            if (String.IsNullOrWhiteSpace(mode)) return "ctrl+e+win+e";
             string m = mode.Trim().ToLowerInvariant();
             if (m == "win+e" || m == "ctrl+e+win+e" || m == "ctrl+e" || m == "alt+e" || m == "ctrl+alt+e" || m == "off") return m;
-            return "win+e";
+            return "ctrl+e+win+e";
         }
 
         private static string HotkeyLabel(string mode)
@@ -707,6 +974,7 @@ namespace Qiye
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             UpdateHotkeyBadge();
+            UpdateTrayText();
             RegisterCurrentHotkey(true);
         }
 
@@ -718,50 +986,11 @@ namespace Qiye
                 if (hwnd != IntPtr.Zero) UnregisterHotKey(hwnd, HotkeyId);
                 hotkeyRegistered = false;
             }
-            if (kbHook != IntPtr.Zero)
+            if (winEHook != null)
             {
-                UnhookWindowsHookEx(kbHook);
-                kbHook = IntPtr.Zero;
+                winEHook.Dispose();
+                winEHook = null;
             }
-            winEHeld = false;
-            swallowEUp = false;
-        }
-
-        private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
-        {
-            if (nCode >= 0)
-            {
-                int msg = wParam.ToInt32();
-                int vk = Marshal.ReadInt32(lParam);
-                bool down = msg == 0x0100 || msg == 0x0104;
-                bool up = msg == 0x0101 || msg == 0x0105;
-                if (up && vk == 0x45 && swallowEUp)
-                {
-                    swallowEUp = false;
-                    winEHeld = false;
-                    return (IntPtr)1;
-                }
-                if (up && (vk == 0x5B || vk == 0x5C)) winEHeld = false;
-                if (down && vk == 0x45)
-                {
-                    bool winDown = (GetAsyncKeyState(0x5B) & 0x8000) != 0 || (GetAsyncKeyState(0x5C) & 0x8000) != 0;
-                    bool otherMod = (GetAsyncKeyState(0x11) & 0x8000) != 0 || (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0x10) & 0x8000) != 0;
-                    if (winDown && !otherMod)
-                    {
-                        if (!winEHeld)
-                        {
-                            winEHeld = true;
-                            swallowEUp = true;
-                            // Send unassigned mask key 0xE8 so releasing Win does not open Start Menu.
-                            keybd_event(0xE8, 0, 0, UIntPtr.Zero);
-                            keybd_event(0xE8, 0, 2, UIntPtr.Zero);
-                            Window.Dispatcher.BeginInvoke(new Action(ActivateAndOpenNewTab));
-                        }
-                        return (IntPtr)1;
-                    }
-                }
-            }
-            return CallNextHookEx(kbHook, nCode, wParam, lParam);
         }
 
         private void RegisterCurrentHotkey(bool announce)
@@ -796,11 +1025,10 @@ namespace Qiye
             bool okHook = !wantWinE;
             if (wantWinE)
             {
-                if (kbHookProc == null) kbHookProc = KeyboardHookCallback;
-                using (var proc = Process.GetCurrentProcess())
-                using (var mod = proc.MainModule)
-                    kbHook = SetWindowsHookEx(13, kbHookProc, GetModuleHandle(mod.ModuleName), 0);
-                okHook = kbHook != IntPtr.Zero;
+                winEHook = new WinEHookHost(delegate {
+                    Window.Dispatcher.BeginInvoke(new Action(ActivateAndOpenNewTab));
+                });
+                okHook = winEHook.Start();
             }
             if (announce)
             {
@@ -859,6 +1087,7 @@ namespace Qiye
             Get<TextBlock>("HomeTitle").Text = I18n.T("home.title");
             Get<TextBlock>("ExportLabel").Text = I18n.T("home.export");
             UpdateHotkeyBadge();
+            UpdateTrayText();
             if (!resetStatus.IsEnabled) Get<TextBlock>("Status").Text = I18n.T("tips.home");
         }
 
@@ -934,6 +1163,13 @@ namespace Qiye
             if (Compact && strip.ActualHeight > 0)
                 Window.Height = Get<Border>("TitleBand").ActualHeight + 22 + Math.Min(132,strip.ActualHeight);
         }
+        private void UpdateWatchers()
+        {
+            bool visible = !isClosed && !Compact && Window.IsVisible && Window.WindowState != WindowState.Minimized;
+            foreach (var p in Pages)
+                p.SetWatchActive(visible && p == Active && !p.IsBlank);
+        }
+
         void Layout()
         {
             bool browsing = Active != null && !Active.IsBlank && !Compact;
@@ -950,6 +1186,7 @@ namespace Qiye
             home.Foreground = onHome ? Ink : InkSoft;
             Show("HomeTabGlow", onHome);
             foreach (var p in Pages) p.Visibility = p==Active && browsing ? Visibility.Visible : Visibility.Collapsed;
+            UpdateWatchers();
             UpdateAddress();
         }
         private void Options()
@@ -991,6 +1228,11 @@ namespace Qiye
                 Status(restoreSession ? I18n.T("status.sessionOn") : I18n.T("status.sessionOff"));
             });
             resumeItem.IsChecked = restoreSession;
+            var trayItem = MenuItem(menu, I18n.T("menu.closeToTray"), delegate { Guard(delegate { SetCloseToTray(!closeToTray); }); });
+            trayItem.IsChecked = closeToTray;
+            bool autoStartOn = IsAutoStartEnabled();
+            var autoItem = MenuItem(menu, I18n.T("menu.autoStart"), delegate { Guard(delegate { SetAutoStart(!autoStartOn); }); });
+            autoItem.IsChecked = autoStartOn;
 
             var themeRoot = new MenuItem { Header = I18n.T("menu.theme") };
             var lightItem = new MenuItem { Header = I18n.T("menu.themeLight"), IsChecked = !darkTheme };
@@ -1003,8 +1245,8 @@ namespace Qiye
 
             var hkRoot = new MenuItem { Header = I18n.T("menu.hotkey") };
             foreach (var pair in new[] {
-                Tuple.Create("win+e", "Win+E"),
                 Tuple.Create("ctrl+e+win+e", "Ctrl+E / Win+E"),
+                Tuple.Create("win+e", "Win+E"),
                 Tuple.Create("ctrl+e", "Ctrl+E"),
                 Tuple.Create("alt+e", "Alt+E"),
                 Tuple.Create("ctrl+alt+e", "Ctrl+Alt+E"),
@@ -1040,6 +1282,11 @@ namespace Qiye
             var backups=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"栖页收藏夹");
             if (Directory.Exists(backups))
                 MenuItem(menu,I18n.T("menu.openBackupDir"), delegate { Guard(delegate { OpenExternal(backups); }); });
+            if (EnableTray && closeToTray)
+            {
+                menu.Items.Add(new Separator());
+                MenuItem(menu, I18n.T("menu.exitApp"), ExitApp);
+            }
             Popup(Get<Button>("More"), menu);
         }
         private void Export()

@@ -86,6 +86,9 @@ namespace Qiye
                 RenderTabs();
                 if (page==Active) UpdateAddress();
             };
+            page.SubfoldersChanged=delegate(string dir) {
+                if (Pages.Contains(page)) RefreshTreeNode(dir);
+            };
             page.Fault=delegate(string reason) {
                 if (!Pages.Contains(page)) return;
                 if (!page.Ready)
@@ -127,6 +130,7 @@ namespace Qiye
             {
                 Pages.Remove(page);
                 page.Changed=null;
+                page.SubfoldersChanged=null;
                 page.Fault=null;
                 host.Children.Remove(page);
                 page.Dispose();

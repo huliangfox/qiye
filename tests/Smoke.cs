@@ -125,14 +125,25 @@ namespace Qiye
                    desk.Get<TextBlock>("HomeTitle").Text=="お気に入り","live switch to ja");
             desk.SetLanguage("en");
             Expect(I18n.Current=="en" && desk.Window.Title=="SuperEx · Super Explorer","live switch back to en");
-            Expect(!desk.DarkTheme && desk.HotkeyMode=="win+e","default light theme and win+e hotkey");
+            Expect(!desk.DarkTheme && desk.HotkeyMode=="ctrl+e+win+e","default light theme and ctrl+e+win+e dual hotkey");
+            using (var hookTest = new WinEHookHost(delegate { }))
+            {
+                Expect(hookTest.Start() && hookTest.IsInstalled,"dedicated Win+E hook thread starts cleanly");
+                hookTest.RequestRehook();
+                await Task.Delay(80);
+                Expect(hookTest.IsInstalled,"dedicated Win+E hook thread rehooks cleanly");
+            }
+            Expect(desk.CloseToTray,"minimize to tray enabled by default");
+            desk.SetCloseToTray(false);
+            Expect(!desk.CloseToTray && File.ReadAllText(Path.Combine(lib.Profile,"tray.txt")).Trim()=="off","tray setting persists");
+            desk.SetCloseToTray(true);
             desk.SetTheme(true);
             Expect(desk.DarkTheme && File.ReadAllText(Path.Combine(lib.Profile,"theme.txt")).Trim()=="dark","switch to dark theme");
             desk.SetTheme(false);
             Expect(!desk.DarkTheme && File.ReadAllText(Path.Combine(lib.Profile,"theme.txt")).Trim()=="light","switch back to light theme");
             desk.SetGlobalHotkey("alt+e");
             Expect(desk.HotkeyMode=="alt+e" && File.ReadAllText(Path.Combine(lib.Profile,"hotkey.txt")).Trim()=="alt+e","set global hotkey mode");
-            desk.SetGlobalHotkey("win+e");
+            desk.SetGlobalHotkey("ctrl+e+win+e");
             var a=Directory.CreateDirectory(Path.Combine(sample,"Examples","Alpha")).FullName;
             var b=Directory.CreateDirectory(Path.Combine(a,"Beta")).FullName;
             var c=Directory.CreateDirectory(Path.Combine(b,"Gamma")).FullName;
@@ -270,6 +281,19 @@ namespace Qiye
             foreach (var mt in manyTabs) desk.ClosePage(mt);
             desk.Select(desk.Pages[1]);
             await Until(()=>desk.Active!=null && desk.Active.Current==b && desk.Active.Ready,"restore to tab b after many-tab check");
+            // Verify real-time auto-refresh without F5 (file creation + expanded sidebar tree subfolder sync)
+            await Until(()=>Selected()!=null && Library.Same(PathOf(Selected()), b),"sidebar follows tab b before auto-refresh test");
+            var bNode = Selected();
+            bNode.IsExpanded = true;
+            await Task.Delay(300);
+            int beforeAutoCount = desk.Active.AutoRefreshCount;
+            File.WriteAllText(Path.Combine(b, "AutoRefreshProbe.txt"), "hello-v144");
+            Directory.CreateDirectory(Path.Combine(b, "AutoCreatedChild"));
+            await Until(()=>desk.Active.AutoRefreshCount > beforeAutoCount,"auto-refresh triggers on external file creation without F5");
+            await Until(()=>{
+                var selNode = Selected();
+                return selNode != null && selNode.Items.OfType<TreeViewItem>().Any(x => String.Equals(Path.GetFileName(PathOf(x)), "AutoCreatedChild", StringComparison.OrdinalIgnoreCase));
+            },"sidebar tree syncs externally created subfolder automatically");
             var crumbBtns=desk.Get<StackPanel>("BreadcrumbBar").Children.OfType<Button>().ToList();
             Expect(crumbBtns.Count>=2,"breadcrumb has ancestor button");
             crumbBtns[crumbBtns.Count-2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -292,7 +316,15 @@ namespace Qiye
             Expect(File.Exists(sessionPath),"session file saved on close");
             var saved=File.ReadAllLines(sessionPath);
             Expect(saved.Length==5 && saved[0]=="auto" && saved[1]=="1","session format and selected index");
-            Directory.Delete(Path.Combine(sample,"TempTab"));
+            var tempDir = Path.Combine(sample,"TempTab");
+            for (int r=0; r<8 && Directory.Exists(tempDir); r++)
+            {
+                bool failed = false;
+                try { Directory.Delete(tempDir, true); }
+                catch (IOException) { failed = true; }
+                catch (UnauthorizedAccessException) { failed = true; }
+                if (failed) await Task.Delay(80);
+            }
             var area=SystemParameters.WorkArea;
             var inv=System.Globalization.CultureInfo.InvariantCulture;
             File.WriteAllLines(Path.Combine(profile,"window.txt"), new[] {
@@ -300,7 +332,7 @@ namespace Qiye
             });
             File.WriteAllText(Path.Combine(profile,"last-view.txt"), "pinned-strip");
 
-            var compactDesk=new Desk(new Library(profile)) { EnableGlobalHotkey=false };
+            var compactDesk=new Desk(new Library(profile)) { EnableGlobalHotkey=false, EnableTray=false };
             compactDesk.Window.ShowActivated=false;
             compactDesk.Window.ShowInTaskbar=false;
             compactDesk.Window.Opacity=0;
@@ -317,12 +349,13 @@ namespace Qiye
             File.WriteAllText(Path.Combine(profile,"lang.txt"), "zh-CN");
             File.WriteAllText(Path.Combine(profile,"theme.txt"), "dark");
             File.WriteAllText(Path.Combine(profile,"hotkey.txt"), "alt+e");
-            var restoredDesk=new Desk(new Library(profile)) { EnableGlobalHotkey=false };
+            File.WriteAllText(Path.Combine(profile,"tray.txt"), "off");
+            var restoredDesk=new Desk(new Library(profile)) { EnableGlobalHotkey=false, EnableTray=false };
             restoredDesk.Window.ShowActivated=false;
             restoredDesk.Window.ShowInTaskbar=false;
             restoredDesk.Window.Opacity=0;
             Expect(I18n.Current=="zh-CN" && restoredDesk.Get<TextBlock>("HomeTitle").Text=="我的收藏","restore persisted language");
-            Expect(restoredDesk.DarkTheme && restoredDesk.HotkeyMode=="alt+e","restore persisted theme and hotkey");
+            Expect(restoredDesk.DarkTheme && restoredDesk.HotkeyMode=="alt+e" && !restoredDesk.CloseToTray,"restore persisted theme, hotkey, and tray");
             Expect(Math.Abs(restoredDesk.Window.Width-920)<1 && Math.Abs(restoredDesk.Window.Height-540)<1,"restore saved window bounds");
             var tcsRestore=new TaskCompletionSource<bool>();
             restoredDesk.Window.ContentRendered+=delegate { tcsRestore.TrySetResult(true); };
@@ -343,7 +376,7 @@ namespace Qiye
             {
                 sample=Path.Combine(Path.GetTempPath(),"Qiye-test-"+Guid.NewGuid().ToString("N"));
                 var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
-                desk=new Desk(new Library(Path.Combine(sample,"Profile"))) { EnableGlobalHotkey=false };
+                desk=new Desk(new Library(Path.Combine(sample,"Profile"))) { EnableGlobalHotkey=false, EnableTray=false };
                 desk.Window.ShowActivated=false;
                 desk.Window.ShowInTaskbar=false;
                 desk.Window.WindowStartupLocation=WindowStartupLocation.Manual;

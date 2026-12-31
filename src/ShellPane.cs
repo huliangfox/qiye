@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -110,8 +111,11 @@ namespace Qiye
         [DllImport("user32.dll", EntryPoint="SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr val);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
         [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
         static extern int SHParseDisplayName(string name, IntPtr context, out IntPtr id, uint flags, IntPtr attrs);
+        [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
+        static extern void SHChangeNotify(uint wEventId, uint uFlags, string dwItem1, IntPtr dwItem2);
         [DllImport("uxtheme.dll", EntryPoint="#135")] static extern int SetPreferredAppMode(int mode);
         [DllImport("uxtheme.dll", EntryPoint="#133")] static extern bool AllowDarkModeForWindow(IntPtr hwnd, bool allow);
         [DllImport("uxtheme.dll", EntryPoint="#136")] static extern void FlushMenuThemes();
@@ -178,6 +182,8 @@ namespace Qiye
         internal bool IsBlank { get { return String.IsNullOrEmpty(Current); } }
         internal Action Changed;
         internal Action<string> Fault;
+        internal Action<string> SubfoldersChanged;
+        internal int AutoRefreshCount { get { return autoRefreshCount; } }
         private IntPtr parent;
         private IExplorerBrowser browser;
         private NavigationSink sink;
@@ -189,6 +195,19 @@ namespace Qiye
         private Navigation pending;
         private int backDepth;
         private int forwardDepth;
+
+        // Smart auto-refresh state (FileSystemWatcher + debounce/throttle + activation fingerprint fallback)
+        private FileSystemWatcher watcher;
+        private string watchedPath;
+        private bool watchActive;
+        private DispatcherTimer refreshDebounce;
+        private DateTime lastAutoRefreshUtc = DateTime.MinValue;
+        private bool pendingDirChange;
+        private bool pendingContentChange;
+        private bool pendingRefresh;
+        private string lastFingerprint;
+        private int fingerprintVersion;
+        private int autoRefreshCount;
 
         internal bool CanGoBack { get { return backDepth > 0; } }
         internal bool CanGoForward { get { return forwardDepth > 0; } }
@@ -246,6 +265,12 @@ namespace Qiye
                         pending=Navigation.Visit;
                         Current = path;
                         Ready = true;
+                        pendingRefresh = false;
+                        pendingDirChange = false;
+                        pendingContentChange = false;
+                        CaptureFingerprintAsync(path, false);
+                        if (watchActive) EnsureWatcher();
+                        else StopWatcher();
                         if (Changed != null) Changed();
                     }));
                 };
@@ -304,6 +329,7 @@ namespace Qiye
 
         private void Navigate(string path, Navigation mode)
         {
+            StopWatcher();
             if (browser == null)
             {
                 Current = path;
@@ -323,6 +349,264 @@ namespace Qiye
                 pending = Navigation.Visit;
                 throw;
             }
+        }
+
+        internal void SetWatchActive(bool active)
+        {
+            watchActive = active;
+            if (!active)
+            {
+                StopWatcher();
+                return;
+            }
+            if (!Ready || IsBlank || parent == IntPtr.Zero) return;
+            EnsureWatcher();
+            CheckForExternalChangesAsync();
+        }
+
+        internal void CheckForExternalChangesAsync()
+        {
+            if (!Ready || IsBlank || parent == IntPtr.Zero) return;
+            CaptureFingerprintAsync(Current, true);
+        }
+
+        private void EnsureWatcher()
+        {
+            if (!watchActive || !Ready || IsBlank || parent == IntPtr.Zero)
+            {
+                StopWatcher();
+                return;
+            }
+            if (watcher != null && Library.Same(watchedPath, Current)) return;
+            StopWatcher();
+            try
+            {
+                if (!Directory.Exists(Current)) return;
+                var fsw = new FileSystemWatcher(Current) {
+                    IncludeSubdirectories = false,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
+                                   NotifyFilters.LastWrite | NotifyFilters.Size,
+                    InternalBufferSize = 16384
+                };
+                fsw.Created += OnFsEvent;
+                fsw.Deleted += OnFsEvent;
+                fsw.Renamed += OnFsRenamed;
+                fsw.Changed += OnFsChanged;
+                fsw.Error += OnFsError;
+                fsw.EnableRaisingEvents = true;
+                watcher = fsw;
+                watchedPath = Current;
+            }
+            catch
+            {
+                StopWatcher();
+            }
+        }
+
+        private void StopWatcher()
+        {
+            var fsw = watcher;
+            watcher = null;
+            watchedPath = null;
+            if (refreshDebounce != null) refreshDebounce.Stop();
+            if (fsw != null)
+            {
+                try
+                {
+                    fsw.EnableRaisingEvents = false;
+                    fsw.Created -= OnFsEvent;
+                    fsw.Deleted -= OnFsEvent;
+                    fsw.Renamed -= OnFsRenamed;
+                    fsw.Changed -= OnFsChanged;
+                    fsw.Error -= OnFsError;
+                    fsw.Dispose();
+                }
+                catch { }
+            }
+        }
+
+        private void OnFsEvent(object sender, FileSystemEventArgs e)
+        {
+            QueueAutoRefresh(true, true);
+        }
+
+        private void OnFsRenamed(object sender, RenamedEventArgs e)
+        {
+            QueueAutoRefresh(true, true);
+        }
+
+        private void OnFsChanged(object sender, FileSystemEventArgs e)
+        {
+            QueueAutoRefresh(false, true);
+        }
+
+        private void OnFsError(object sender, ErrorEventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(StopWatcher));
+        }
+
+        private void QueueAutoRefresh(bool possibleDirChange, bool contentChange)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
+                if (parent == IntPtr.Zero || !Ready || IsBlank || !watchActive) return;
+                if (possibleDirChange) pendingDirChange = true;
+                if (contentChange) pendingContentChange = true;
+                pendingRefresh = true;
+                ScheduleDebounce(360);
+            }));
+        }
+
+        private void ScheduleDebounce(int delayMs)
+        {
+            if (refreshDebounce == null)
+            {
+                refreshDebounce = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+                refreshDebounce.Tick += OnDebounceTick;
+            }
+            refreshDebounce.Stop();
+            refreshDebounce.Interval = TimeSpan.FromMilliseconds(delayMs);
+            refreshDebounce.Start();
+        }
+
+        private bool IsUserInteracting()
+        {
+            // Never interrupt active inline rename (focus on Edit control inside ShellPane) or mouse drag/context menu.
+            if (HasNativeFocus && !HasFileListFocus) return true;
+            var cls = new StringBuilder(64);
+            IntPtr focus = GetFocus();
+            if (focus != IntPtr.Zero)
+            {
+                GetClassName(focus, cls, cls.Capacity);
+                string c = cls.ToString();
+                if (c.IndexOf("Edit", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            if ((GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0) return true;
+            return false;
+        }
+
+        private void OnDebounceTick(object sender, EventArgs e)
+        {
+            if (refreshDebounce != null) refreshDebounce.Stop();
+            if (!pendingRefresh || parent == IntPtr.Zero || !Ready || IsBlank) return;
+            if (Visibility != Visibility.Visible) return;
+
+            if (IsUserInteracting())
+            {
+                ScheduleDebounce(550);
+                return;
+            }
+
+            double elapsedMs = (DateTime.UtcNow - lastAutoRefreshUtc).TotalMilliseconds;
+            if (elapsedMs < 1100)
+            {
+                ScheduleDebounce(Math.Max(200, (int)(1150 - elapsedMs)));
+                return;
+            }
+
+            ExecuteSmartRefresh(pendingDirChange, pendingContentChange);
+        }
+
+        private void ExecuteSmartRefresh(bool notifyTree, bool forceViewRefresh)
+        {
+            pendingRefresh = false;
+            pendingDirChange = false;
+            pendingContentChange = false;
+            lastAutoRefreshUtc = DateTime.UtcNow;
+            string path = Current;
+            if (String.IsNullOrEmpty(path) || !Directory.Exists(path)) return;
+
+            try
+            {
+                // Push native Shell change notification first for minimal-flicker incremental sync.
+                SHChangeNotify(0x00001000, 0x2005, path, IntPtr.Zero);
+            }
+            catch { }
+
+            if (forceViewRefresh)
+            {
+                try { RefreshView(); }
+                catch (COMException) { }
+            }
+
+            autoRefreshCount++;
+            CaptureFingerprintAsync(path, false);
+
+            if (notifyTree && SubfoldersChanged != null)
+                SubfoldersChanged(path);
+        }
+
+        private static string ComputeDirectoryFingerprint(string path, out int dirCount)
+        {
+            dirCount = 0;
+            try
+            {
+                var info = new DirectoryInfo(path);
+                if (!info.Exists) return null;
+                int count = 0;
+                long hash = info.LastWriteTimeUtc.Ticks;
+                long totalSize = 0;
+                foreach (var entry in info.EnumerateFileSystemInfos())
+                {
+                    count++;
+                    bool isDir = false;
+                    try
+                    {
+                        isDir = (entry.Attributes & FileAttributes.Directory) != 0;
+                        if (isDir) dirCount++;
+                        else
+                        {
+                            var fi = entry as FileInfo;
+                            if (fi != null) totalSize += fi.Length;
+                        }
+                        hash = (hash * 397L) ^ entry.Name.ToLowerInvariant().GetHashCode() ^ entry.LastWriteTimeUtc.Ticks;
+                    }
+                    catch { }
+                    if (count >= 2500) break;
+                }
+                return count + "|" + dirCount + "|" + totalSize + "|" + hash;
+            }
+            catch { return null; }
+        }
+
+        private void CaptureFingerprintAsync(string path, bool refreshIfChanged)
+        {
+            int ver = ++fingerprintVersion;
+            string prev = lastFingerprint;
+            Task.Run(delegate {
+                int dirs;
+                string fp = ComputeDirectoryFingerprint(path, out dirs);
+                if (fp == null) return;
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate {
+                    if (ver != fingerprintVersion || parent == IntPtr.Zero || !Library.Same(Current, path)) return;
+                    bool changed = refreshIfChanged && prev != null && fp != prev;
+                    bool dirChanged = false;
+                    if (changed)
+                    {
+                        try
+                        {
+                            var p1 = prev.Split('|');
+                            var p2 = fp.Split('|');
+                            dirChanged = p1.Length > 1 && p2.Length > 1 && p1[1] != p2[1];
+                        }
+                        catch { }
+                    }
+                    lastFingerprint = fp;
+                    if (changed && Ready && Visibility == Visibility.Visible)
+                    {
+                        if (IsUserInteracting())
+                        {
+                            pendingRefresh = true;
+                            if (dirChanged) pendingDirChange = true;
+                            pendingContentChange = true;
+                            ScheduleDebounce(550);
+                        }
+                        else
+                        {
+                            ExecuteSmartRefresh(dirChanged, true);
+                        }
+                    }
+                }));
+            });
         }
 
         internal void Travel(bool back)
@@ -413,6 +697,7 @@ namespace Qiye
 
         protected override void DestroyWindowCore(HandleRef hwnd)
         {
+            StopWatcher();
             parent = IntPtr.Zero;
             Ready = false;
             ReleaseBrowser();

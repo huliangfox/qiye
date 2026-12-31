@@ -10,12 +10,12 @@ Push-Location -LiteralPath (Join-Path $PSScriptRoot 'src')
 try {
     $options = @(
         '/nologo', '/platform:x64', '/optimize+', '/codepage:65001', '/win32icon:Qiye.ico',
-        '/resource:Main.xaml,Main.xaml', '/resource:brand.png,brand.png', '/resource:folder.png,folder.png',
-        '/r:System.Core.dll','/r:System.Web.Extensions.dll','/r:System.Xaml.dll','/r:System.Windows.Forms.dll',
+        '/resource:Main.xaml,Main.xaml', '/resource:brand.png,brand.png', '/resource:folder.png,folder.png', '/resource:Qiye.ico,Qiye.ico',
+        '/r:System.Core.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:System.Xaml.dll','/r:System.Windows.Forms.dll',
         "/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll",
         "/r:$framework\WPF\PresentationFramework.dll"
     )
-    $sources = @('I18n.cs','App.cs','ShellPane.cs','Library.cs','Favorites.cs','Tabs.cs','FolderTree.cs')
+    $sources = @('I18n.cs','HotkeyHost.cs','App.cs','ShellPane.cs','Library.cs','Favorites.cs','Tabs.cs','FolderTree.cs')
     & $compiler @options /target:winexe "/out:$build\Qiye.exe" /main:Qiye.Entry @sources
     if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE)" }
     Copy-Item -LiteralPath '..\LICENSE','..\README.md' -Destination $build
